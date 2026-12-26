@@ -2351,7 +2351,9 @@ async function renderSavedBuilds() {
 
 
 
-<!-- Puromo opening cutscene v3 -->
+
+
+<!-- Puromo opening cutscene v4 -->
 <div id="puromo-intro" style="position:fixed;inset:0;z-index:9999;background:#05070c;overflow:hidden;font-family:'Segoe UI',system-ui,sans-serif">
 <canvas id="puromo-intro-canvas" style="width:100%;height:100%;display:block"></canvas>
 <div style="position:absolute;left:0;right:0;bottom:8%;text-align:center;pointer-events:none">
@@ -2447,21 +2449,50 @@ function frame(now){
   poly([iso(-52,-44,z+14),iso(52,-44,z+14),iso(52,44,z+14),iso(-52,44,z+14)],'rgba(5,5,8,.85)');
   const jp=iso(-106,0,z+14);ctx.fillStyle='rgba(5,5,8,.9)';ctx.beginPath();ctx.arc(jp[0],jp[1],15,0,7);ctx.fill();
   for(let i=0;i<3;i++)poly([iso(94,-42+i*34,z+14),iso(124,-42+i*34,z+14),iso(124,-26+i*34,z+14),iso(94,-26+i*34,z+14)],'rgba(5,5,8,.9)');},H-90);
- // finale: mascot tosses device, fire reveal, 3s hold
- if(t>5.2){const k=ease((t-5.2)/1.1);
-  girl(cv.width*0.80,cv.height*0.62,1.15,t);
-  const dx=cv.width*0.80-170*k, dy=cv.height*0.34-Math.sin(k*Math.PI)*190+40*k;
-  ctx.save();ctx.translate(dx,dy);ctx.rotate(k*6.28);
-  ctx.fillStyle='#1e3a5f';ctx.fillRect(-95,-48,190,96);
-  ctx.fillStyle='#0a1a33';ctx.fillRect(-38,-38,76,76);
-  ctx.fillStyle='#4f8ef7';ctx.fillRect(-32,-32,64,64);
-  ctx.fillStyle='#374151';ctx.beginPath();ctx.arc(-68,0,15,0,7);ctx.fill();
-  ctx.fillStyle='#4b5563';for(let i=0;i<3;i++)ctx.fillRect(56,-34+i*26,28,15);
-  ctx.restore();
-  if(k>0.55){for(let i=0;i<46;i++){const a=i*2.7+t*7,r=40+((i*37)%120)*ease((k-0.55)/0.45);
-   ctx.fillStyle=i%3?'rgba(249,115,22,.85)':'rgba(253,224,71,.9)';
-   ctx.beginPath();ctx.arc(dx+Math.cos(a)*r,dy+Math.sin(a)*r*0.62,5+(i%5),0,7);ctx.fill();}}}
- if(t>9.5)return dismiss(); // finale holds ~3s after reveal
+ // finale: Musasabi-style arc launch, diagonal fire dive, tackle-catch, peace-sign hold
+ if(t>5.2){
+  const cx=cv.width*0.5, ground=cv.height*0.66;
+  if(t<6.2){ // launch: wide arc up from right edge
+   const k=ease((t-5.2)/1.0);
+   const gx=cv.width*0.92-(cv.width*0.42)*k, gy=ground-Math.sin(k*Math.PI*0.62)*cv.height*0.52;
+   ctx.save();ctx.translate(gx,gy);ctx.rotate(-0.7*k);ctx.translate(-gx,-gy);
+   girl(gx,gy,1.15,t);ctx.restore();
+   for(let i=0;i<20;i++){const bk=Math.max(0,k-i*0.025);
+    ctx.fillStyle=i%3?'rgba(249,115,22,.8)':'rgba(253,224,71,.9)';
+    ctx.beginPath();ctx.arc(cv.width*0.92-(cv.width*0.42)*bk,
+     ground-Math.sin(bk*Math.PI*0.62)*cv.height*0.52+40,6-i*0.2,0,7);ctx.fill();}
+  } else if(t<7.1){ // diagonal dive down-left onto the device, fire trail
+   const k=ease((t-6.2)/0.9);
+   const sx=cv.width*0.50, sy=ground-cv.height*0.50;
+   const gx=sx-(cv.width*0.20)*k, gy=sy+(ground-90-sy)*k*k;
+   for(let i=0;i<34;i++){const bk=Math.max(0,k-i*0.02);
+    ctx.fillStyle=i%3?'rgba(249,115,22,.85)':'rgba(253,224,71,.95)';
+    ctx.beginPath();ctx.arc(sx-(cv.width*0.20)*bk+30,
+     sy+(ground-90-sy)*bk*bk-30,9-i*0.18,0,7);ctx.fill();}
+   ctx.save();ctx.translate(gx,gy);ctx.rotate(-2.25+0.5*k);ctx.translate(-gx,-gy);
+   girl(gx,gy,1.15,t);ctx.restore();
+   // device waiting below, spinning up to meet her
+   ctx.save();ctx.translate(cx-cv.width*0.20,ground-70);ctx.rotate(k*6.28);
+   ctx.fillStyle='#1e3a5f';ctx.fillRect(-95,-48,190,96);
+   ctx.fillStyle='#4f8ef7';ctx.fillRect(-32,-32,64,64);
+   ctx.fillStyle='#374151';ctx.beginPath();ctx.arc(-68,0,15,0,7);ctx.fill();
+   ctx.fillStyle='#4b5563';for(let i=0;i<3;i++)ctx.fillRect(56,-34+i*26,28,15);
+   ctx.restore();
+  } else { // tackle-catch impact: fire burst, device revealed, peace-sign hold 3s
+   const k=ease((t-7.1)/0.5), dx=cx-cv.width*0.20, dy=ground-150;
+   for(let i=0;i<52;i++){const a=i*2.7+t*6,r=(30+((i*41)%150))*k;
+    ctx.fillStyle=i%3?'rgba(249,115,22,.85)':'rgba(253,224,71,.95)';
+    ctx.beginPath();ctx.arc(dx+Math.cos(a)*r,dy+Math.sin(a)*r*0.6,6+(i%5),0,7);ctx.fill();}
+   ctx.save();ctx.translate(dx,dy+Math.sin(t*3)*6);
+   ctx.fillStyle='#1e3a5f';ctx.fillRect(-110,-55,220,110);
+   ctx.fillStyle='#0a1a33';ctx.fillRect(-44,-44,88,88);
+   ctx.fillStyle='#4f8ef7';ctx.fillRect(-37,-37,74,74);
+   ctx.fillStyle='#374151';ctx.beginPath();ctx.arc(-78,0,17,0,7);ctx.fill();
+   ctx.fillStyle='#4b5563';for(let i=0;i<3;i++)ctx.fillRect(64,-39+i*30,32,17);
+   ctx.restore();
+   girl(cv.width*0.74,ground,1.3,t);
+  }}
+ if(t>10.6)return dismiss(); // 3s peace-sign hold after tackle-catch
  requestAnimationFrame(frame);}
 function dismiss(){if(done)return;done=true;const el=document.getElementById('puromo-intro');
  el.style.transition='opacity .6s';el.style.opacity='0';setTimeout(()=>el.remove(),650);}
