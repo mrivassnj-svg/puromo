@@ -489,6 +489,14 @@ class DimensionMath:
         # Boards without a display (Pi/Pico) still need visible cutouts:
         # front-wall port slots + lid GPIO access window.
         if g.display_cutout.w > 0:
+            # HAT build: Pi underneath still needs port access
+            # top edge (y=shell height): micro-USB x2 left, mini-HDMI right of them
+            # right edge (key side): microSD slot
+            g.port_apertures.append(Rect(x=6.0,y=g.shell_height_mm-2.0,w=9.0,h=5.0,depth=5.0))
+            g.port_apertures.append(Rect(x=17.0,y=g.shell_height_mm-2.0,w=9.0,h=5.0,depth=5.0))
+            g.port_apertures.append(Rect(x=28.0,y=g.shell_height_mm-2.0,w=12.0,h=5.0,depth=5.0))
+            g.port_apertures.append(Rect(x=g.shell_width_mm-2.0,y=g.shell_height_mm/2-6.5,w=13.0,h=3.0,depth=3.0))
+            g.assembly_notes.append("Pi port access: micro-USB x2 + mini-HDMI top, microSD key side")
             return
         bw = self._f("board_width_mm")
         slots = [("ethernet",16,14),("usb-a",14,8),("usb-a",14,8),("hdmi",16,7),("power",10,6)] if bw>=80 else \
