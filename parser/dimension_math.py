@@ -324,9 +324,11 @@ class DimensionMath:
         # Display is typically centred on board (Waveshare HATs: adjust for joystick side)
         # Waveshare 1.3" HAT: display is offset toward the GPIO header side
         vendor = self.s.get("vendor", "").lower()
-        if "waveshare" in vendor or self.s.get("controller_ic", "") in ("ST7789", "ST7735"):
-            # Display on left portion of board; joystick + buttons on right
-            # Board coord: display centered at ~x=bw*0.33, y=bh/2
+        dc_mm = self.s.get("display_center_mm")
+        if dc_mm:
+            # Measured layout (photo, 2026-12-25): joystick left, screen center, keys right
+            disp_cx_on_board, disp_cy_on_board = dc_mm[0], dc_mm[1]
+        elif "waveshare" in vendor or self.s.get("controller_ic", "") in ("ST7789", "ST7735"):
             disp_cx_on_board = bw * 0.33
             disp_cy_on_board = bh / 2.0
         else:
