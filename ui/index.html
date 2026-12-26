@@ -739,19 +739,19 @@ function buildShell3D(geom) {
   }
   // lid, modest explode, apertures exactly over components
   const lidY=splitY+EXPLODE;
-  box(W,LT,H,PART_COLOURS.lid,W/2,lidY+LT/2,H/2);
+  box(W,LT,H,PART_COLOURS.lid,W/2,lidY+LT/2,H/2-16,0.45);
   const dc=geom.display_cutout;
   if(dc&&dc.w>0){
-    box(dc.w,LT+0.4,dc.h,'#050508',dc.x+dc.w/2,lidY+LT/2,Z(dc.y+dc.h/2));
+    box(dc.w,LT+0.4,dc.h,'#050508',dc.x+dc.w/2,lidY+LT/2,Z(dc.y+dc.h/2)-16);
   }
   (geom.button_apertures||[]).forEach(b=>{
-    box(b.w||5,LT+0.4,b.h||5,'#050508',b.cx,lidY+LT/2,Z(b.cy));});
+    box(b.w||5,LT+0.4,b.h||5,'#050508',b.cx,lidY+LT/2,Z(b.cy)-16);});
   const ja=geom.joystick_aperture;
   if(ja&&ja.r>0){
     const hole=new THREE.Mesh(new THREE.CylinderGeometry(ja.r,ja.r,LT+0.4,24),mat('#050508'));
-    hole.position.set(ja.cx,lidY+LT/2,Z(ja.cy));scene.add(hole);}
+    hole.position.set(ja.cx,lidY+LT/2,Z(ja.cy)-16);scene.add(hole);}
   const gw=geom.gpio_window;
-  if(gw&&gw.w>0) box(gw.w,LT+0.4,gw.h,'#050508',gw.x+gw.w/2,lidY+LT/2,Z(gw.y+gw.h/2));
+  if(gw&&gw.w>0) box(gw.w,LT+0.4,gw.h,'#050508',gw.x+gw.w/2,lidY+LT/2,Z(gw.y+gw.h/2)-16);
   (geom.port_apertures||[]).forEach(pa=>{
     box(pa.w,pa.h,WT+0.4,'#050508',pa.x+pa.w/2,FT+SOH+pa.h/2,H-WT/2);});
   // ghost lines
