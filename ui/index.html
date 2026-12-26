@@ -2592,11 +2592,10 @@ function build(){
   card.addEventListener('mouseleave',()=>{
    card.style.transform='';card.style.zIndex='';card.style.borderColor='#2a2f42';card.style.boxShadow='';
    cancelAnimationFrame(raf);angle=-0.5;zoom=1;renderBoard(cv,b,angle,zoom);});
-  card.addEventListener('click',()=>{
+  card.addEventListener('click',async()=>{
    document.getElementById('puromo-picker').style.display='none';
-   const input=document.querySelector('input[type="text"],input:not([type])');
-   if(input){input.value=b.name;input.focus();
-    input.dispatchEvent(new Event('input',{bubbles:true}));}});
+   if(window.doCrawl) await doCrawl(b.name);
+   if(window.showStage) showStage(2);});
   grid.appendChild(card);});
  document.getElementById('puromo-picker-skip').onclick=()=>
   document.getElementById('puromo-picker').style.display='none';}

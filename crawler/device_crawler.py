@@ -290,6 +290,39 @@ WAVESHARE_LCD_HATS = {
     },
 }
 
+
+# Raspberry Pi boards (contact sheet 2026-12-25): true board dimensions
+def _pi(model,w,h,cols,tallest,label,holes):
+    return {"model":model,"board_width_mm":w,"board_height_mm":h,
+      "board_thickness_mm":1.6,"gpio_header_pitch_mm":2.54,"gpio_rows":2,
+      "gpio_cols":cols,"gpio_header_variant":"standard_11mm",
+      "gpio_header_above_mm":8.5,"gpio_header_below_mm":3.0,
+      "gpio_header_mated_gap_mm":11.5,"tallest_component_mm":tallest,
+      "tallest_component_label":label,"installed_components":[],
+      "mounting_hole_diameter_mm":2.9,"mounting_hole_positions_mm":holes,
+      "interface":"GPIO","voltage_v":3.3,"compatible_boards":[]}
+_H85=[(3.5,3.5),(61.5,3.5),(3.5,52.5),(61.5,52.5)]
+_H65=[(3.5,3.5),(61.5,3.5),(3.5,52.5),(61.5,52.5)]
+_HZ=[(3.5,3.5),(61.5,3.5),(3.5,26.5),(61.5,26.5)]
+_HP=[(2,2),(49,2),(2,19),(49,19)]
+RASPBERRY_PI_BOARDS={
+ "raspberry_pi_1_model_b":_pi("Raspberry Pi 1 Model B",85,56,13,16,"Ethernet jack",_H85),
+ "raspberry_pi_1_model_a":_pi("Raspberry Pi 1 Model A",85,56,13,13,"USB-A",_H85),
+ "raspberry_pi_1_model_b_plus":_pi("Raspberry Pi 1 Model B+",85,56,20,16,"Ethernet jack",_H85),
+ "raspberry_pi_1_model_a_plus":_pi("Raspberry Pi 1 Model A+",65,56,20,13,"USB-A",_H65),
+ "raspberry_pi_2_model_b":_pi("Raspberry Pi 2 Model B",85,56,20,16,"Ethernet jack",_H85),
+ "raspberry_pi_3_model_b":_pi("Raspberry Pi 3 Model B",85,56,20,16,"Ethernet jack",_H85),
+ "raspberry_pi_3_model_b_plus":_pi("Raspberry Pi 3 Model B+",85,56,20,16,"Ethernet jack",_H85),
+ "raspberry_pi_3_model_a_plus":_pi("Raspberry Pi 3 Model A+",65,56,20,13,"USB-A",_H65),
+ "raspberry_pi_4_model_b":_pi("Raspberry Pi 4 Model B",85,56,20,16,"Ethernet jack",_H85),
+ "raspberry_pi_5":_pi("Raspberry Pi 5",85,56,20,16,"Ethernet jack",_H85),
+ "raspberry_pi_zero_w":_pi("Raspberry Pi Zero W",65,30,20,4,"micro-USB",_HZ),
+ "raspberry_pi_zero_2_w":_pi("Raspberry Pi Zero 2 W",65,30,20,4,"micro-USB",_HZ),
+ "raspberry_pi_pico_w":_pi("Raspberry Pi Pico / W",51,21,20,4,"micro-USB",_HP),
+ "raspberry_pi_pico_2_w":_pi("Raspberry Pi Pico 2 / 2 W",51,21,20,4,"micro-USB",_HP),
+}
+WAVESHARE_LCD_HATS.update(RASPBERRY_PI_BOARDS)
+
 # ---------------------------------------------------------------------------
 # Search alias table — maps common shorthand / typos → canonical HAT key
 # Any number of aliases can point to the same key.
