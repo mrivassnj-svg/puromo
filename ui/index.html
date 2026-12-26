@@ -718,7 +718,7 @@ function buildShell3D(geom) {
   if(isHat){
     const dc=geom.display_cutout;
     const cx=dc.x+dc.w/2, cy=dc.y+dc.h/2;
-    box(33,1.6,29,'#111827',cx,topY+0.8,Z(cy));  // screen module body
+    box(26,1.6,26,'#111827',cx,topY+0.8,Z(cy));  // screen module: active+bezel
     box(geom.display_width_mm,0.8,geom.display_height_mm,'#2563eb',cx,topY+1.9,Z(cy));  // 23.4 active area
     const jc=geom.joystick_center_mm;
     if(jc&&jc.length>=2){
