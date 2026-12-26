@@ -160,8 +160,8 @@ def known_devices():
             k: {
                 "model": v["model"],
                 "board_mm": f"{v['board_width_mm']}×{v['board_height_mm']}",
-                "display":  f"{v['display_diagonal_inch']}\" {v['resolution_w']}×{v['resolution_h']}",
-                "interface": v["interface"],
+                "display":  (f"{v['display_diagonal_inch']}\" {v['resolution_w']}×{v['resolution_h']}" if v.get('display_diagonal_inch') else "no display"),
+                "interface": v.get("interface",""),
             }
             for k, v in WAVESHARE_LCD_HATS.items()
         }
@@ -449,7 +449,7 @@ def module_list():
         "modules": {
             k: {
                 "label":     v["label"],
-                "interface": v["interface"],
+                "interface": v.get("interface",""),
                 "voltage":   v["voltage"],
                 "pin_count": len(v["pins"]),
             }
