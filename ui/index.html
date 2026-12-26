@@ -2346,5 +2346,65 @@ async function renderSavedBuilds() {
 }
 
 </script>
+
+<!-- Puromo opening cutscene -->
+<div id="puromo-intro" style="position:fixed;inset:0;z-index:9999;background:#05070c;overflow:hidden;font-family:'Segoe UI',system-ui,sans-serif">
+<canvas id="puromo-intro-canvas" style="width:100%;height:100%;display:block"></canvas>
+<div style="position:absolute;left:0;right:0;bottom:12%;text-align:center;color:#e2e8f0;pointer-events:none">
+<div id="puromo-intro-title" style="font-size:3rem;font-weight:800;letter-spacing:2px;text-shadow:0 0 30px #4f8ef7">PUROMO プロモ</div>
+<div id="puromo-intro-caption" style="font-size:1.1rem;color:#9db8e8;margin-top:8px">A board goes in. A handheld comes out.</div>
+<div style="margin-top:26px;color:#8892a4;font-size:.9rem">Press <b style="color:#fff">ENTER</b> to build &nbsp;·&nbsp; click to skip</div>
+</div></div>
+<script>
+(function(){
+const cv=document.getElementById('puromo-intro-canvas'),ctx=cv.getContext('2d');
+const cap=document.getElementById('puromo-intro-caption');
+const scenes=[
+ [0,'A board goes in. A handheld comes out.'],
+ [2.5,'Crawler reads the device. Dimension math measures it.'],
+ [5,'Modular shell assembles — joystick left, screen center, keys right.'],
+ [7.5,'Blender cuts the STL. Firmware, pinout, PDF report follow.'],
+ [10,'Print package ready. This is Puromo.']];
+let start=performance.now(),done=false;
+function resize(){cv.width=innerWidth;cv.height=innerHeight}resize();addEventListener('resize',resize);
+function iso(x,y,z){return [cv.width/2+(x-y)*0.86, cv.height*0.42+(x+y)*0.5-z]}
+function box(x,y,z,w,d,h,top,side){
+ const a=iso(x,y,z+h),b=iso(x+w,y,z+h),c=iso(x+w,y+d,z+h),e=iso(x,y+d,z+h);
+ const b2=iso(x+w,y,z),c2=iso(x+w,y+d,z),e2=iso(x,y+d,z);
+ ctx.fillStyle=side;ctx.beginPath();ctx.moveTo(...b);ctx.lineTo(...c);ctx.lineTo(...c2);ctx.lineTo(...b2);ctx.fill();
+ ctx.beginPath();ctx.moveTo(...e);ctx.lineTo(...c);ctx.lineTo(...c2);ctx.lineTo(...e2);ctx.fill();
+ ctx.fillStyle=top;ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b);ctx.lineTo(...c);ctx.lineTo(...e);ctx.fill();}
+function frame(now){
+ if(done)return;
+ const t=(now-start)/1000;
+ for(const [at,text] of scenes) if(t>=at) cap.textContent=text;
+ ctx.fillStyle='#05070c';ctx.fillRect(0,0,cv.width,cv.height);
+ // starfield grid floor
+ ctx.strokeStyle='rgba(79,142,247,.18)';ctx.lineWidth=1;
+ for(let i=-10;i<=10;i++){let p=iso(i*30,-300,0),q=iso(i*30,300,0);ctx.beginPath();ctx.moveTo(...p);ctx.lineTo(...q);ctx.stroke();
+  p=iso(-300,i*30,0);q=iso(300,i*30,0);ctx.beginPath();ctx.moveTo(...p);ctx.lineTo(...q);ctx.stroke();}
+ const drop=Math.max(0,1-t/2)*160, lid=Math.max(0,1-Math.max(0,t-4)/2)*120;
+ const glow=0.6+0.4*Math.sin(t*3);
+ // PCB (green) with screen, joystick, keys - true layout
+ box(-130,-60,drop,260,120,8,'#14532d','#0b3520');
+ box(-55,-45,drop+8,110,90,10,'#0a1a33','#061224');           // screen center
+ ctx.fillStyle=`rgba(79,142,247,${glow})`;
+ let s=iso(-48,-38,drop+19);ctx.beginPath();ctx.moveTo(...s);
+ s=iso(48,-38,drop+19);ctx.lineTo(...s);s=iso(48,38,drop+19);ctx.lineTo(...s);s=iso(-48,38,drop+19);ctx.lineTo(...s);ctx.fill();
+ box(-118,-14,drop+8,26,26,16,'#374151','#1f2937');           // joystick left
+ for(let i=0;i<3;i++) box(92,-42+i*34,drop+8,30,16,12,'#4b5563','#2b3444'); // KEY1-3 rectangles right
+ // shell bottom + lid descending
+ box(-145,-72,-26,290,144,22,'#1e3a5f','#12263f');
+ if(t>3.5) box(-145,-72,60+lid,290,144,14,'rgba(79,142,247,.55)','rgba(37,74,140,.55)');
+ if(t>12) return dismiss();
+ requestAnimationFrame(frame);}
+function dismiss(){if(done)return;done=true;const el=document.getElementById('puromo-intro');
+ el.style.transition='opacity .6s';el.style.opacity='0';setTimeout(()=>el.remove(),650);}
+addEventListener('keydown',e=>{if(e.key==='Enter'||e.key==='Escape')dismiss()});
+document.getElementById('puromo-intro').addEventListener('click',dismiss);
+requestAnimationFrame(frame);
+})();
+</script>
+
 </body>
 </html>
