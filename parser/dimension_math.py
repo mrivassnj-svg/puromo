@@ -167,6 +167,11 @@ class ShellGeometry:
     # Joystick aperture
     joystick_aperture: Circle = field(default_factory=lambda: Circle(0, 0, 0))
     port_apertures: List[Rect] = field(default_factory=list)
+    display_width_mm: float = 0.0
+    display_height_mm: float = 0.0
+    joystick_center_mm: list = field(default_factory=list)
+    joystick_diameter_mm: float = 0.0
+    button_positions_mm: list = field(default_factory=list)
     gpio_window: Rect = field(default_factory=Rect)
 
     # Snap-fit features
@@ -208,6 +213,11 @@ class DimensionMath:
         g = ShellGeometry()
         self._compute_envelope(g)
         self._compute_pcb_placement(g)
+        g.display_width_mm = self._f('display_width_mm')
+        g.display_height_mm = self._f('display_height_mm')
+        g.joystick_center_mm = list(self.s.get('joystick_center_mm') or [])
+        g.joystick_diameter_mm = self._f('joystick_diameter_mm')
+        g.button_positions_mm = [list(b) for b in (self.s.get('button_positions_mm') or [])]
         self._compute_display_cutout(g)
         self._compute_display_optics(g)
         self._compute_mounting_bosses(g)
