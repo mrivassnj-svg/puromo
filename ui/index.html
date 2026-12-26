@@ -830,7 +830,7 @@ function updateDimKV(g) {
 // ═══════════════════════════════════════════════════════
 function buildWiringDiagram(pinout) {
   const svg = document.getElementById('wiring-svg');
-  if (!pinout) return;
+  if (!pinout || !svg) return;
 
   const W=900, H=520;
   svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
@@ -916,6 +916,7 @@ function buildWiringDiagram(pinout) {
 // ═══════════════════════════════════════════════════════
 function renderGPIOMap(gpioMap) {
   const el = document.getElementById('gpio-map-grid');
+  if(!el) return;
   el.innerHTML = gpioMap.map(p=>{
     const col = p.claimed_by ? p.claimed_by.colour : '#1c2030';
     const bc  = p.claimed_by ? p.claimed_by.colour : 'var(--border)';
@@ -932,6 +933,7 @@ function renderGPIOMap(gpioMap) {
 // ═══════════════════════════════════════════════════════
 function renderPinoutTables(pinout) {
   const el = document.getElementById('pinout-tables');
+  if(!el) return;
   const tables = pinout.wiring_tables || {};
   el.innerHTML = '';
 
