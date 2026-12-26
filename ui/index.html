@@ -751,6 +751,13 @@ function buildShell3D(geom) {
     const hp=geom.gpio_header_position_mm||[7.1,3.5];
     box(50.8,8.5,5.1,'#111827',OX+hp[0]+25.4,topY+4.25,Z(OZ+hp[1]+2.55));
   }
+  // screw heads on HAT board corners + shell corner posts (obvious spaces)
+  (geom.screw_holes||geom.mounting_bosses||[]).forEach(sh=>{
+    const head=new THREE.Mesh(new THREE.CylinderGeometry(2.2,2.2,1.4,20),mat('#c0c7d1',1,120));
+    head.position.set(sh.cx,topY+0.7,Z(sh.cy));scene.add(head);
+    const slot=box(3.2,0.5,0.7,'#374151',sh.cx,topY+1.45,Z(sh.cy));
+    const post=new THREE.Mesh(new THREE.CylinderGeometry(3.4,3.4,splitY-FT,20),mat(PART_COLOURS.bottom));
+    post.position.set(sh.cx,FT+(splitY-FT)/2,Z(sh.cy));scene.add(post);});
   // lid, modest explode, apertures exactly over components
   const lidY=splitY+EXPLODE;
   box(W,LT,H,PART_COLOURS.lid,W/2,lidY+LT/2,H/2-16,0.45);
