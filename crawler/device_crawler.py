@@ -217,12 +217,12 @@ WAVESHARE_LCD_HATS = {
             {"key": "button_tact", "h_mm": 5.0, "label": "KEY2", "edge": "right", "pos_mm": 15.0},
             {"key": "button_tact", "h_mm": 5.0, "label": "KEY3", "edge": "right", "pos_mm": 21.5},
         ],
-        "mounting_hole_diameter_mm": 2.9,
-        "mounting_hole_positions_mm": [(3.5,3.5),(61.5,3.5),(3.5,26.6),(61.5,26.6)],
+        "mounting_hole_diameter_mm": 2.75,
+        "mounting_hole_positions_mm": [(3.5,3.6),(61.5,3.6),(3.5,26.6),(61.5,26.6)],
         "joystick_center_mm": (8.1, 15.1),  # photo-measured 2026-12-25, verify ruler
         "joystick_diameter_mm": 6.0,  # nub hole, base stays under lid
-        "button_positions_mm": [(56.9,8.5,"KEY1"),(56.9,15.1,"KEY2"),(56.9,21.7,"KEY3")],
-        "display_center_mm": (32.5, 15.1),  # photo-measured, verify ruler
+        "button_positions_mm": [(54.5,21.6,"KEY1"),(54.5,15.1,"KEY2"),(54.5,8.6,"KEY3")],
+        "display_center_mm": (34.0, 15.1),  # photo-measured, verify ruler
         "interface": "SPI",
         "controller_ic": "ST7789",
         "voltage_v": 3.3,
@@ -250,8 +250,8 @@ WAVESHARE_LCD_HATS = {
         "tallest_component_mm":   5.0,
         "tallest_component_label":"tactile button",
         "installed_components": [],
-        "mounting_hole_diameter_mm": 2.9,
-        "mounting_hole_positions_mm": [(3.5,3.5),(61.5,3.5),(3.5,26.6),(61.5,26.6)],
+        "mounting_hole_diameter_mm": 2.75,
+        "mounting_hole_positions_mm": [(3.5,3.6),(61.5,3.6),(3.5,26.6),(61.5,26.6)],
         "interface": "SPI",
         "controller_ic": "ST7789",
         "voltage_v": 3.3,
@@ -280,12 +280,12 @@ WAVESHARE_LCD_HATS = {
         "tallest_component_mm":   8.0,
         "tallest_component_label":"5-way joystick nub",
         "installed_components": [],
-        "mounting_hole_diameter_mm": 2.9,
-        "mounting_hole_positions_mm": [(3.5,3.5),(61.5,3.5),(3.5,26.7),(61.5,26.7)],
+        "mounting_hole_diameter_mm": 2.75,
+        "mounting_hole_positions_mm": [(3.5,3.6),(61.5,3.6),(3.5,26.6),(61.5,26.6)],
         "joystick_center_mm": (8.1, 15.1),
         "joystick_diameter_mm": 6.0,  # nub hole, base stays under lid
-        "button_positions_mm": [(56.9,8.5,"KEY1"),(56.9,15.1,"KEY2"),(56.9,21.7,"KEY3")],
-        "display_center_mm": (32.5, 15.1),  # photo-measured 2026-12-25, verify ruler
+        "button_positions_mm": [(54.5,21.6,"KEY1"),(54.5,15.1,"KEY2"),(54.5,8.6,"KEY3")],
+        "display_center_mm": (34.0, 15.1),  # photo-measured 2026-12-25, verify ruler
         "compatible_boards": ["Raspberry Pi Zero", "RPi 3", "RPi 4", "RPi 5"],
     },
 }
