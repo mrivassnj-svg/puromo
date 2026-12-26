@@ -296,6 +296,10 @@ table.dt tr:hover td{background:rgba(79,142,247,.04)}
 
 <!-- ── PINOUT ── -->
 <div id="t-pinout" class="tab-pane" style="display:none">
+  <div class="card" style="margin-bottom:14px"><h3>Build Plan — the short version</h3>
+  <div id="buildplan-short" style="font-size:15px;line-height:1.7">Run the pipeline.</div>
+  <button class="btn btn-secondary" style="margin-top:10px" onclick="const d=document.getElementById('pinout-detail');d.style.display=d.style.display==='none'?'block':'none';this.textContent=d.style.display==='none'?'Show full wiring detail':'Hide full wiring detail'">Show full wiring detail</button></div>
+  <div id="pinout-detail" style="display:none">
   <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
     <div class="card" style="grid-column:1/-1">
       <h3>GPIO 40-Pin Header Map</h3>
@@ -1321,6 +1325,12 @@ async function runStage3() {
     renderPinoutTables(currentPinout);
     renderPowerBudget(currentPinout.power_budget);
     renderSafety(currentPinout.safety_checklist||[]);
+    const _pb=currentPinout.power_budget||{},_cf=currentPinout.conflicts||[];
+    document.getElementById('buildplan-short').innerHTML=
+      (_cf.length?'⚠ '+_cf.length+' pin conflict(s) — open detail.':'✓ No pin conflicts.')+
+      '<br>Power: '+(_pb.grand_total_ma||'?')+' mA total · PSU '+(_pb.recommended_psu_a||'?')+'A @ 5V'+
+      '<br>Keys: KEY1 BCM21 · KEY2 BCM20 · KEY3 BCM16 · Joystick BCM6/19/5/26/13'+
+      '<br>Screen SPI: MOSI 10 · SCLK 11 · CS 8 · DC 25 · RST 27 · BL 24';
     buildWiringDiagram(currentPinout);
     renderConflicts(currentPinout.conflicts||[]);
     if (window.updatePipelineAlerts) updatePipelineAlerts();
@@ -2099,6 +2109,12 @@ async function loadSave(name) {
       renderPinoutTables(currentPinout);
       renderPowerBudget(currentPinout.power_budget);
       renderSafety(currentPinout.safety_checklist||[]);
+    const _pb=currentPinout.power_budget||{},_cf=currentPinout.conflicts||[];
+    document.getElementById('buildplan-short').innerHTML=
+      (_cf.length?'⚠ '+_cf.length+' pin conflict(s) — open detail.':'✓ No pin conflicts.')+
+      '<br>Power: '+(_pb.grand_total_ma||'?')+' mA total · PSU '+(_pb.recommended_psu_a||'?')+'A @ 5V'+
+      '<br>Keys: KEY1 BCM21 · KEY2 BCM20 · KEY3 BCM16 · Joystick BCM6/19/5/26/13'+
+      '<br>Screen SPI: MOSI 10 · SCLK 11 · CS 8 · DC 25 · RST 27 · BL 24';
       buildWiringDiagram(currentPinout);
       renderConflicts(currentPinout.conflicts||[]);
       if (window.updatePipelineAlerts) updatePipelineAlerts();
