@@ -967,6 +967,20 @@ function buildShell3D(geom) {
     lidGroup.add(jhole);
   }
 
+  // GPIO access window in lid (Pi/Pico boards, no display)
+  const gw = geom.gpio_window;
+  if (gw && gw.w > 0) {
+    const win = new THREE.Mesh(new THREE.BoxGeometry(gw.w, LT+0.2, gw.h), mat('#050508'));
+    win.position.set(gw.x + gw.w/2, lidY + LT/2, Z(gw.y + gw.h/2));
+    lidGroup.add(win);
+  }
+  // Front-wall port cutouts (dark slots through front wall)
+  (geom.port_apertures||[]).forEach(pa=>{
+    const slot = new THREE.Mesh(new THREE.BoxGeometry(pa.w, pa.h, WT+0.4), mat('#050508'));
+    slot.position.set(pa.x + pa.w/2, FT + SOH + pa.h/2, H - WT/2);
+    lidGroup.add(slot);
+  });
+
   scene.add(lidGroup);
   shellObjects.lid = lidGroup;
 

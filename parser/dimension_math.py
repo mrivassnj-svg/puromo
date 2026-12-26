@@ -166,6 +166,8 @@ class ShellGeometry:
 
     # Joystick aperture
     joystick_aperture: Circle = field(default_factory=lambda: Circle(0, 0, 0))
+    port_apertures: List[Rect] = field(default_factory=list)
+    gpio_window: Rect = field(default_factory=Rect)
 
     # Snap-fit features
     snap_fit_positions: List[Point2D] = field(default_factory=list)
@@ -211,6 +213,7 @@ class DimensionMath:
         self._compute_mounting_bosses(g)
         self._compute_button_apertures(g)
         self._compute_joystick_aperture(g)
+        self._compute_port_apertures(g)
         self._compute_snap_fits(g)
         self._compute_ribs(g)
         self._generate_assembly_notes(g)
@@ -465,6 +468,26 @@ class DimensionMath:
                 f"Joystick aperture: Ø{jd + 2*BUTTON_APERTURE_CLEAR:.1f} mm "
                 f"at ({sx},{sy})"
             )
+
+    def _compute_port_apertures(self, g: ShellGeometry):
+        # Boards without a display (Pi/Pico) still need visible cutouts:
+        # front-wall port slots + lid GPIO access window.
+        if g.display_cutout.w > 0:
+            return
+        bw = self._f("board_width_mm")
+        slots = [("ethernet",16,14),("usb-a",14,8),("usb-a",14,8),("hdmi",16,7),("power",10,6)] if bw>=80 else \
+                [("micro-usb",9,5),("micro-usb",9,5),("mini-hdmi",12,5),("microsd",13,3)] if bw>=60 else \
+                [("micro-usb",9,5)]
+        x = g.pcb_offset_x + 4
+        for name,w,h in slots:
+            if x + w > g.shell_width_mm - 4: break
+            g.port_apertures.append(Rect(x=round(x,2), y=0, w=w, h=h, depth=h))
+            x += w + 4
+        cols = int(self.s.get("gpio_cols",20) or 20)
+        gw = cols*2.54+4
+        g.gpio_window = Rect(x=round(g.pcb_offset_x+5,2), y=round(g.pcb_offset_y+1,2),
+                             w=round(gw,2), h=9.0, depth=9.0)
+        g.assembly_notes.append(f"{len(g.port_apertures)} front port cutouts + GPIO lid window {gw:.0f}x9 mm")
 
     # -----------------------------------------------------------------------
     # Step 8: snap-fit ledge positions
