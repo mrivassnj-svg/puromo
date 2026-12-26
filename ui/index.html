@@ -128,7 +128,7 @@ table.dt tr:hover td{background:rgba(79,142,247,.04)}
   <div>
     <h1 style="letter-spacing:.5px">Puromo <span style="font-size:.85rem;color:var(--muted);font-weight:400">プロモ — Handheld Shell Builder</span></h1>
   </div>
-  <span class="badge">Crawler → Dimensions → Modular Build → Blender STL → Firmware → PDF Report → Print</span>
+  <span class="badge">Board → HAT → Dimensions → Build Plan → STL → Firmware → Report → Print</span>
 </header>
 
 <div class="layout">
@@ -196,7 +196,7 @@ table.dt tr:hover td{background:rgba(79,142,247,.04)}
 <div class="stepper">
   <div class="step-btn active" onclick="showStage(1)">1. Crawl / Lookup<span class="st" id="step-dot-1"></span></div>
   <div class="step-btn" onclick="showStage(2)">2. Dimensions<span class="st" id="step-dot-2"></span></div>
-  <div class="step-btn" onclick="showStage(3)">3. Modular Build<span class="st" id="step-dot-3"></span></div>
+  <div class="step-btn" onclick="showStage(3)">3. Build Plan<span class="st" id="step-dot-3"></span></div>
   <div class="step-btn" onclick="showStage(4)">4. Blender STL<span class="st" id="step-dot-4"></span></div>
   <div class="step-btn" onclick="showStage(5)">5. Firmware<span class="st" id="step-dot-5"></span></div>
   <div class="step-btn" onclick="showStage(6)">6. PDF Report<span class="st" id="step-dot-6"></span></div>
@@ -206,43 +206,43 @@ table.dt tr:hover td{background:rgba(79,142,247,.04)}
 <div class="stage-head" id="stage-head-1" style="display:none"><div class="stage-head-inner">
   <div class="stage-title">1. Crawl / Lookup</div>
   <span class="stage-status" id="stage-status-1">not run</span>
-  <div class="stage-summary" id="stage-summary-1">Input: a known HAT, a search query + vendor, or custom PCB dimensions (sidebar). Output: a device spec JSON.</div>
+  <div class="stage-summary" id="stage-summary-1">Your board + HAT spec.</div>
   <button class="btn btn-secondary" onclick="runStage(1)">↻ Re-run stage 1</button>
 </div></div>
 <div class="stage-head" id="stage-head-2" style="display:none"><div class="stage-head-inner">
   <div class="stage-title">2. Dimensions</div>
   <span class="stage-status" id="stage-status-2">not run</span>
-  <div class="stage-summary" id="stage-summary-2">Input: device spec. Output: backend ShellGeometry (single source of truth), 3D preview, 2D preview, fit/tolerance warnings.</div>
+  <div class="stage-summary" id="stage-summary-2">Shell size, cutouts, 3D preview. Move cutouts with the D-pad.</div>
   <button class="btn btn-secondary" onclick="runStage(2)">↻ Re-run stage 2</button>
 </div></div>
 <div class="stage-head" id="stage-head-3" style="display:none"><div class="stage-head-inner">
-  <div class="stage-title">3. Modular Build</div>
+  <div class="stage-title">3. Build Plan</div>
   <span class="stage-status" id="stage-status-3">not run</span>
-  <div class="stage-summary" id="stage-summary-3">Input: spec + geometry. Output: modular build manifest, assembly specs, BOM + filament, pinout, wiring. (Pinout/wiring and assembly live here: they describe how the modular build is wired and assembled, and are produced by the build/spec/pinout calls in this stage.)</div>
+  <div class="stage-summary" id="stage-summary-3">Parts list, filament, pinout — what you need to assemble it.</div>
   <button class="btn btn-secondary" onclick="runStage(3)">↻ Re-run stage 3</button>
 </div></div>
 <div class="stage-head" id="stage-head-4" style="display:none"><div class="stage-head-inner">
   <div class="stage-title">4. Blender STL</div>
   <span class="stage-status" id="stage-status-4">not run</span>
-  <div class="stage-summary" id="stage-summary-4">Input: spec + backend geometry JSON. Output: STL / .blend files and the Blender log. Skipped (not failed) when Blender is not installed.</div>
+  <div class="stage-summary" id="stage-summary-4">Printable STL from the same numbers.</div>
   <button class="btn btn-secondary" onclick="runStage(4)">↻ Re-run stage 4</button>
 </div></div>
 <div class="stage-head" id="stage-head-5" style="display:none"><div class="stage-head-inner">
   <div class="stage-title">5. Firmware</div>
   <span class="stage-status" id="stage-status-5">not run</span>
-  <div class="stage-summary" id="stage-summary-5">Input: spec. Output: generated firmware tree (14 Python files + README) and its architecture view.</div>
+  <div class="stage-summary" id="stage-summary-5">Starter code for joystick, keys, screen.</div>
   <button class="btn btn-secondary" onclick="runStage(5)">↻ Re-run stage 5</button>
 </div></div>
 <div class="stage-head" id="stage-head-6" style="display:none"><div class="stage-head-inner">
   <div class="stage-title">6. PDF Report</div>
   <span class="stage-status" id="stage-status-6">not run</span>
-  <div class="stage-summary" id="stage-summary-6">Input: spec + geometry + pinout + assembly specs. Output: PDF design report (cover + TOC + 10 numbered sections).</div>
+  <div class="stage-summary" id="stage-summary-6">PDF of the whole design.</div>
   <button class="btn btn-secondary" onclick="runStage(6)">↻ Re-run stage 6</button>
 </div></div>
 <div class="stage-head" id="stage-head-7" style="display:none"><div class="stage-head-inner">
   <div class="stage-title">7. Print</div>
   <span class="stage-status" id="stage-status-7">not run</span>
-  <div class="stage-summary" id="stage-summary-7">Input: STL files in output/ + a printer choice. Output: a single print-package ZIP. Run Pipeline never uploads to or starts a physical printer.</div>
+  <div class="stage-summary" id="stage-summary-7">Print package ZIP. Never starts a printer by itself.</div>
   <button class="btn btn-secondary" onclick="runStage(7)">↻ Re-run stage 7</button>
 </div></div>
 
