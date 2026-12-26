@@ -461,7 +461,14 @@ def build_shell_lid(geom: dict, col) -> "bpy.types.Object":
         bcx = mm(btn["cx"])
         bcy = mm(btn["cy"])
 
-        # Main aperture
+        # Main aperture - rectangular tact switch when w/h present
+        if btn.get("w"):
+            btn_cut = make_box_cutter(f"Btn_Cut_{i}",
+                                      bcx - mm(btn["w"]/2), bcy - mm(btn["h"]/2),
+                                      lid_z - mm(0.1),
+                                      mm(btn["w"]), mm(btn["h"]), LT + mm(0.2), col)
+            bool_cut(obj, btn_cut)
+            continue
         btn_cut = make_cylinder_cutter(f"Btn_Cut_{i}",
                                        bcx, bcy,
                                        lid_z - mm(0.1),

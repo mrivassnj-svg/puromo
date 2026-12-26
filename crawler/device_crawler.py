@@ -220,9 +220,9 @@ WAVESHARE_LCD_HATS = {
         "mounting_hole_diameter_mm": 2.9,
         "mounting_hole_positions_mm": [(3.5,3.5),(61.5,3.5),(3.5,26.6),(61.5,26.6)],
         "joystick_center_mm": (7.0, 15.1),  # photo-measured 2026-12-25, verify ruler
-        "joystick_diameter_mm": 12.0,
+        "joystick_diameter_mm": 7.5,  # nub hole, base stays under lid
         "button_positions_mm": [(57.5,8.5,"KEY1"),(57.5,15.1,"KEY2"),(57.5,21.7,"KEY3")],
-        "display_center_mm": (31.0, 15.1),  # photo-measured, verify ruler
+        "display_center_mm": (32.5, 15.1),  # photo-measured, verify ruler
         "interface": "SPI",
         "controller_ic": "ST7789",
         "voltage_v": 3.3,
@@ -283,9 +283,9 @@ WAVESHARE_LCD_HATS = {
         "mounting_hole_diameter_mm": 2.9,
         "mounting_hole_positions_mm": [(3.5,3.5),(61.5,3.5),(3.5,26.7),(61.5,26.7)],
         "joystick_center_mm": (7.0, 15.1),
-        "joystick_diameter_mm": 12.0,
+        "joystick_diameter_mm": 7.5,  # nub hole, base stays under lid
         "button_positions_mm": [(57.5,8.5,"KEY1"),(57.5,15.1,"KEY2"),(57.5,21.7,"KEY3")],
-        "display_center_mm": (31.0, 15.1),  # photo-measured 2026-12-25, verify ruler
+        "display_center_mm": (32.5, 15.1),  # photo-measured 2026-12-25, verify ruler
         "compatible_boards": ["Raspberry Pi Zero", "RPi 3", "RPi 4", "RPi 5"],
     },
 }

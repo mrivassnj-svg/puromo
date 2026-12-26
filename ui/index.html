@@ -970,7 +970,7 @@ function buildShell3D(geom) {
 
   // Button holes in lid
   (geom.button_apertures||[]).forEach(b=>{
-    const bhole = new THREE.Mesh(new THREE.CylinderGeometry(b.r, b.r, LT+0.2, 16), mat('#050508'));
+    const bhole = new THREE.Mesh(b.w ? new THREE.BoxGeometry(b.w, LT+0.2, b.h) : new THREE.CylinderGeometry(b.r, b.r, LT+0.2, 16), mat('#050508'));
     bhole.position.set(b.cx, lidY + LT/2, Z(b.cy));
     lidGroup.add(bhole);
   });

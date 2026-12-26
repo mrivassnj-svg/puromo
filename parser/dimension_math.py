@@ -93,6 +93,8 @@ class Circle:
     cy: float = 0.0
     r: float = 0.0
     depth: float = 0
+    w: float = 0.0  # rect aperture width (0 = round)
+    h: float = 0.0
 
 
 @dataclass
@@ -432,9 +434,9 @@ class DimensionMath:
             label   = entry[2] if len(entry) > 2 else ""
             sx = round(g.pcb_offset_x + bx, 3)
             sy = round(g.pcb_offset_y + by, 3)
-            g.button_apertures.append(
-                Circle(cx=sx, cy=sy, r=btn_cap_r, depth=LID_THICKNESS)
-            )
+            c = Circle(cx=sx, cy=sy, r=btn_cap_r, depth=LID_THICKNESS)
+            c.w, c.h = 7.0, 4.0  # rectangular tact switch (photo), not round cap
+            g.button_apertures.append(c)
 
         if g.button_apertures:
             g.assembly_notes.append(
