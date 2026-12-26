@@ -460,6 +460,13 @@ def build_shell_lid(geom: dict, col) -> "bpy.types.Object":
                                     LT * 0.4 + mm(0.2), col)
         bool_cut(obj, ledge_cut)
 
+    # ── Corner screw holes through lid ──
+    for i, sh in enumerate(geom.get("screw_holes", [])):
+        sh_cut = make_cylinder_cutter(f"Screw_Cut_{i}", mm(sh["cx"]), mm(sh["cy"]),
+                                      lid_z - mm(0.1), mm(sh["r"]),
+                                      LT + mm(0.2), col, segments=32)
+        bool_cut(obj, sh_cut)
+
     # ── GPIO access window (Pi/Pico boards) ──
     gw = geom.get("gpio_window", {})
     if gw and gw.get("w", 0) > 0:

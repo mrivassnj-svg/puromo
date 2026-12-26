@@ -167,6 +167,7 @@ class ShellGeometry:
     # Joystick aperture
     joystick_aperture: Circle = field(default_factory=lambda: Circle(0, 0, 0))
     port_apertures: List[Rect] = field(default_factory=list)
+    screw_holes: List[Circle] = field(default_factory=list)
     board_width_mm: float = 0.0
     board_height_mm: float = 0.0
     display_width_mm: float = 0.0
@@ -228,6 +229,7 @@ class DimensionMath:
         self._compute_button_apertures(g)
         self._compute_joystick_aperture(g)
         self._compute_port_apertures(g)
+        g.screw_holes=[Circle(cx=b.cx,cy=b.cy,r=1.4,depth=1.8) for b in g.mounting_bosses]
         self._compute_snap_fits(g)
         self._compute_ribs(g)
         self._generate_assembly_notes(g)

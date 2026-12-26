@@ -764,6 +764,11 @@ function buildShell3D(geom) {
   if(ja&&ja.r>0){
     const hole=new THREE.Mesh(new THREE.CylinderGeometry(ja.r,ja.r,LT+0.4,24),mat('#050508'));
     hole.position.set(ja.cx,lidY+LT/2,Z(ja.cy)-16);scene.add(hole);}
+  (geom.screw_holes||[]).forEach(sh=>{
+    const hole=new THREE.Mesh(new THREE.CylinderGeometry(sh.r,sh.r,LT+0.4,20),mat('#050508'));
+    hole.position.set(sh.cx,lidY+LT/2,Z(sh.cy));scene.add(hole);
+    const ring=new THREE.Mesh(new THREE.CylinderGeometry(sh.r+1.1,sh.r+1.1,0.3,20),mat('#c8a820'));
+    ring.position.set(sh.cx,lidY+LT+0.15,Z(sh.cy));scene.add(ring);});
   const gw=geom.gpio_window;
   if(gw&&gw.w>0) box(gw.w,LT+0.4,gw.h,'#050508',gw.x+gw.w/2,lidY+LT/2,Z(gw.y+gw.h/2)-16);
   (geom.port_apertures||[]).forEach(pa=>{
