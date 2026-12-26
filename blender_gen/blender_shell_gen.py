@@ -310,6 +310,12 @@ def build_shell_bottom(geom: dict, col) -> "bpy.types.Object":
                              col)
     bool_cut(obj, cutter)
 
+    # ── Front-wall port slots (Pi/Pico boards) ──
+    for i, pa in enumerate(geom.get("port_apertures", [])):
+        pa_cut = make_box_cutter(f"Port_Cut_{i}", mm(pa["x"]), mm(-0.1),
+                                 FT + SOH, mm(pa["w"]), WT + mm(0.2),
+                                 mm(pa["h"]), col)
+        bool_cut(obj, pa_cut)
     # ── Mounting bosses ──
     boss_r  = mm(geom.get("standoff_od_mm",    5.0)) / 2
     hole_r  = mm(geom.get("standoff_hole_mm",  2.5)) / 2
@@ -453,6 +459,14 @@ def build_shell_lid(geom: dict, col) -> "bpy.types.Object":
                                     dw - 2*LEDGE, dh - 2*LEDGE,
                                     LT * 0.4 + mm(0.2), col)
         bool_cut(obj, ledge_cut)
+
+    # ── GPIO access window (Pi/Pico boards) ──
+    gw = geom.get("gpio_window", {})
+    if gw and gw.get("w", 0) > 0:
+        gw_cut = make_box_cutter("GPIO_Window_Cut", mm(gw["x"]), mm(gw["y"]),
+                                 lid_z - mm(0.1), mm(gw["w"]), mm(gw["h"]),
+                                 LT + mm(0.2), col)
+        bool_cut(obj, gw_cut)
 
     # ── Button apertures with chamfer ──
     CHAM = mm(0.4)   # 45° chamfer width on button holes
