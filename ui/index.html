@@ -136,22 +136,6 @@ table.dt tr:hover td{background:rgba(79,142,247,.04)}
 <!-- ═══ SIDEBAR ═══ -->
 <aside class="sidebar">
 
-  <!-- Known HATs -->
-  <div class="sb-section">
-    <h4>🧠 Brain PCB</h4>
-    <div id="known-list"></div>
-    <label>Vendor</label>
-    <select id="q-vendor"><option value="waveshare">Waveshare</option><option value="adafruit">Adafruit</option><option value="sparkfun">SparkFun</option><option value="arduino">Arduino</option><option value="raspberrypi">Raspberry Pi</option></select>
-    <div style="margin-top:7px">
-      <input id="q-input" type="text" placeholder="Search other boards…"
-        oninput="onSearchInput(this.value)" onkeydown="if(event.key==='Enter')doCrawl()"
-        style="font-size:.77rem"/>
-      <div class="btn-row" style="margin-top:5px">
-        <button class="btn btn-secondary" style="font-size:.74rem;padding:5px 10px" onclick="doCrawl()">Lookup</button>
-      </div>
-      <div id="search-suggestions" style="font-size:.72rem;color:var(--muted);margin-top:4px"></div>
-    </div>
-  </div>
 
   <!-- Build options -->
   <div class="sb-section">
@@ -1309,7 +1293,7 @@ document.addEventListener('DOMContentLoaded', async ()=>{
 async function loadKnownDevices() {
   const r = await fetch(API+'/api/known-devices');
   const d = await r.json();
-  const el = document.getElementById('known-list');
+  const el = document.getElementById('known-list'); if(!el) return;
   el.innerHTML='';
   Object.entries(d.devices).forEach(([key,dev])=>{
     const item=document.createElement('div');
@@ -1326,10 +1310,10 @@ async function loadKnownDevices() {
 let _searchTimer = null;
 function onSearchInput(q) {
   clearTimeout(_searchTimer);
-  const el = document.getElementById('search-suggestions');
+  const el = document.getElementById('search-suggestions'); if(!el) return;
   if (!q.trim()) { el.innerHTML='<span style="color:var(--muted)">Type to search…</span>'; return; }
   _searchTimer = setTimeout(async ()=>{
-    const vendor = document.getElementById('q-vendor').value;
+    const vendor = (document.getElementById('q-vendor')||{}).value || 'waveshare';
     try {
       const r = await fetch(`${API}/api/search-devices?q=${encodeURIComponent(q)}&vendor=${vendor}`);
       const d = await r.json();
@@ -1384,8 +1368,8 @@ async function loadHeaderVariants() {
 //  Crawl
 // ═══════════════════════════════════════════════════════
 async function doCrawl(key) {
-  const q=key||document.getElementById('q-input').value;
-  const vendor=document.getElementById('q-vendor').value;
+  const q=key||(document.getElementById('q-input')||{}).value || '';
+  const vendor=(document.getElementById('q-vendor')||{}).value || 'waveshare';
   statusBusy('Looking up '+q+'…');
   try {
     const r=await fetch(API+'/api/crawl',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query:q,vendor})});
