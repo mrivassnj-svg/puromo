@@ -114,7 +114,7 @@ table.dt tr:hover td{background:rgba(79,142,247,.04)}
 .stage-status.skipped{background:rgba(245,158,11,.18);color:var(--yellow)}
 #pipeline-alerts{padding:10px 18px 0}
 </style>
-</head>
+<style>.asm-3d{perspective:900px}.asm-3d>div{transform-style:preserve-3d;transition:transform .35s ease}.asm-3d img{box-shadow:0 18px 34px rgba(0,0,0,.45);transform:translateZ(24px)}</style></head>
 <body>
 
 <header>
@@ -2483,5 +2483,5 @@ window.puromoShowHatPicker=function(boardName){
 })();
 </script>
 
-</body>
+<script>document.addEventListener('mousemove',e=>{document.querySelectorAll('.asm-3d>div').forEach(c=>{const r=c.getBoundingClientRect();if(e.clientX>r.left&&e.clientX<r.right&&e.clientY>r.top&&e.clientY<r.bottom){const x=(e.clientX-r.left)/r.width-.5,y=(e.clientY-r.top)/r.height-.5;c.style.transform='rotateY('+(x*26)+'deg) rotateX('+(-y*20)+'deg) translateZ(20px)';}else c.style.transform='';});});</script></body>
 </html>
