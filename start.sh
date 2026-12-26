@@ -7,7 +7,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
 PORT=8765
-RELOAD="--reload"
+RELOAD=""
 
 while [[ $# -gt 0 ]]; do
   case $1 in
@@ -92,4 +92,4 @@ echo "  Open in browser: http://localhost:${PORT}"
 echo "═══════════════════════════════════════════════"
 echo ""
 
-"$PYTHON" -m uvicorn main:app --host 0.0.0.0 --port "$PORT" $RELOAD
+"$PYTHON" -m uvicorn main:app --host 127.0.0.1 --port "$PORT" $RELOAD
