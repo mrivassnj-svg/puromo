@@ -2495,10 +2495,131 @@ function frame(now){
  if(t>10.6)return dismiss(); // 3s peace-sign hold after tackle-catch
  requestAnimationFrame(frame);}
 function dismiss(){if(done)return;done=true;const el=document.getElementById('puromo-intro');
- el.style.transition='opacity .6s';el.style.opacity='0';setTimeout(()=>el.remove(),650);}
+ el.style.transition='opacity .6s';el.style.opacity='0';setTimeout(()=>{el.remove();if(window.puromoShowPicker)puromoShowPicker();},650);}
 addEventListener('keydown',e=>{if(e.key==='Enter'||e.key==='Escape')dismiss()});
 document.getElementById('puromo-intro').addEventListener('click',dismiss);
 requestAnimationFrame(frame);
+})();
+</script>
+
+
+<!-- Puromo board picker -->
+<div id="puromo-picker" style="position:fixed;inset:0;z-index:9998;background:radial-gradient(ellipse at 50% 30%,#131a2e,#05070c 75%);overflow:auto;font-family:'Segoe UI',system-ui,sans-serif;display:none">
+<div style="display:flex;align-items:flex-end;gap:18px;justify-content:center;padding:34px 20px 6px">
+<canvas id="puromo-girl" width="190" height="300"></canvas>
+<div style="background:#fff;color:#111827;border-radius:18px;padding:18px 24px;max-width:520px;margin-bottom:70px;position:relative;box-shadow:0 12px 40px rgba(0,0,0,.5)">
+<div style="font-size:1.45rem;font-weight:800">What kind of board are you working on there?</div>
+<div style="color:#4b5563;margin-top:6px">Hover one — I'll turn it over for you. Click it and we build its shell.</div>
+</div></div>
+<div id="puromo-boards" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(215px,1fr));gap:16px;padding:18px 34px 44px;max-width:1380px;margin:0 auto"></div>
+<div style="text-align:center;padding-bottom:34px"><button id="puromo-picker-skip" style="background:none;border:1px solid #374151;color:#9ca3af;padding:9px 22px;border-radius:8px;cursor:pointer">Skip — straight to the builder</button></div>
+</div>
+<script>
+(function(){
+const BOARDS=[
+ {name:'Raspberry Pi 1 Model B',year:2012,w:85,d:56,gpio:'26-pin',soc:'BCM2835',ports:['ethernet','usb-a','hdmi','rca','audio'],note:'The original. 26-pin GPIO.'},
+ {name:'Raspberry Pi 1 Model A',year:2013,w:85,d:56,gpio:'26-pin',soc:'BCM2835',ports:['usb-a','hdmi','rca'],note:'No Ethernet, 1x USB.'},
+ {name:'Raspberry Pi 1 Model B+',year:2014,w:85,d:56,gpio:'40-pin',soc:'BCM2835',ports:['ethernet','usb-a','usb-a','hdmi','audio'],note:'First 40-pin HAT header.'},
+ {name:'Raspberry Pi 1 Model A+',year:2014,w:65,d:56,gpio:'40-pin',soc:'BCM2835',ports:['usb-a','hdmi'],note:'Compact HAT footprint.'},
+ {name:'Raspberry Pi 2 Model B',year:2015,w:85,d:56,gpio:'40-pin',soc:'BCM2836',ports:['ethernet','usb-a','usb-a','hdmi','audio'],note:'Quad-core, B+ pinout.'},
+ {name:'Raspberry Pi 3 Model B',year:2016,w:85,d:56,gpio:'40-pin',soc:'BCM2837',ports:['ethernet','usb-a','usb-a','hdmi','audio'],note:'Wi-Fi + Bluetooth arrive.'},
+ {name:'Raspberry Pi 3 Model B+',year:2018,w:85,d:56,gpio:'40-pin',soc:'BCM2837B0',ports:['ethernet','usb-a','usb-a','hdmi','audio'],note:'PoE header, RF shield.'},
+ {name:'Raspberry Pi 3 Model A+',year:2018,w:65,d:56,gpio:'40-pin',soc:'BCM2837B0',ports:['usb-a','hdmi'],note:'Compact, dual-band Wi-Fi.'},
+ {name:'Raspberry Pi 4 Model B',year:2019,w:85,d:56,gpio:'40-pin',soc:'BCM2711',ports:['ethernet','usb-a','usb-a','usb-c','micro-hdmi','micro-hdmi'],note:'USB-C, dual micro-HDMI.'},
+ {name:'Raspberry Pi 5',year:2023,w:85,d:56,gpio:'40-pin',soc:'BCM2712',ports:['ethernet','usb-a','usb-a','usb-c','micro-hdmi','micro-hdmi'],note:'RP1 southbridge, PCIe.'},
+ {name:'Raspberry Pi Zero W',year:2017,w:65,d:30,gpio:'40-pin',soc:'BCM2835',ports:['micro-usb','micro-usb','mini-hdmi','microsd'],note:'65x30mm, mini-HDMI.'},
+ {name:'Raspberry Pi Zero 2 W',year:2021,w:65,d:30,gpio:'40-pin',soc:'RP3A0',ports:['micro-usb','micro-usb','mini-hdmi','microsd'],note:'Quad-core Zero. Our handheld heart.'},
+ {name:'Raspberry Pi Pico / W',year:2021,w:51,d:21,gpio:'40-pin DIP',soc:'RP2040',ports:['micro-usb'],note:'Castellated, 26 GPIO + 3 ADC.'},
+ {name:'Raspberry Pi Pico 2 / 2 W',year:2024,w:51,d:21,gpio:'40-pin DIP',soc:'RP2350',ports:['micro-usb'],note:'Arm/RISC-V dual cores.'}];
+function drawGirl(){
+ const c=document.getElementById('puromo-girl'),x=c.getContext('2d');
+ x.translate(95,285);
+ x.fillStyle='#7c2d12';x.beginPath();x.ellipse(46,-196,16,72,0.5,0,7);x.fill();
+ x.fillStyle='#f43f5e';x.beginPath();x.arc(30,-240,11,0,7);x.fill();
+ x.fillStyle='#3f1d0b';x.beginPath();x.arc(0,-205,48,0,7);x.fill();
+ x.fillStyle='#ffe3c2';x.beginPath();x.arc(0,-192,39,0,7);x.fill();
+ x.fillStyle='#3f1d0b';x.beginPath();x.arc(0,-216,41,Math.PI,0);x.fill();
+ x.fillStyle='#1f2937';x.beginPath();x.arc(-15,-192,4,0,7);x.fill();
+ x.beginPath();x.arc(15,-192,4,0,7);x.fill();
+ x.fillStyle='rgba(244,63,94,.6)';
+ x.beginPath();x.ellipse(-25,-176,10,6,0,0,7);x.fill();
+ x.beginPath();x.ellipse(25,-176,10,6,0,0,7);x.fill();
+ x.strokeStyle='#7f1d1d';x.lineWidth=4;x.lineCap='round';
+ x.beginPath();x.arc(0,-182,12,0.15*Math.PI,0.85*Math.PI);x.stroke();
+ x.fillStyle='#f8fafc';x.beginPath();x.moveTo(-30,-148);x.lineTo(30,-148);x.lineTo(21,-84);x.lineTo(-21,-84);x.fill();
+ x.fillStyle='#e11d48';x.fillRect(-23,-104,46,13);
+ x.beginPath();x.moveTo(-21,-92);x.lineTo(21,-92);x.lineTo(42,-8);x.lineTo(-42,-8);x.fill();
+ // arm holding open fan toward the boards
+ x.strokeStyle='#ffe3c2';x.lineWidth=13;
+ x.beginPath();x.moveTo(-26,-138);x.lineTo(-52,-84);x.stroke();
+ x.beginPath();x.moveTo(26,-138);x.lineTo(58,-168);x.stroke();
+ x.save();x.translate(62,-172);x.rotate(-0.5);
+ for(let i=0;i<7;i++){x.save();x.rotate(-0.9+i*0.3);
+  x.fillStyle=i%2?'#fff1f2':'#fda4af';
+  x.beginPath();x.moveTo(0,0);x.lineTo(-9,-64);x.arc(0,-64,9,Math.PI,0);x.lineTo(0,0);x.fill();x.restore();}
+ x.fillStyle='#e11d48';x.beginPath();x.arc(0,0,7,0,7);x.fill();x.restore();}
+function renderBoard(cv,b,angle,zoom){
+ const x=cv.getContext('2d');x.clearRect(0,0,cv.width,cv.height);
+ const s=zoom*Math.min(cv.width/(b.w*1.9),cv.height/(b.d*2.6));
+ const cx=cv.width/2,cy=cv.height/2+8,cos=Math.cos(angle),sin=Math.sin(angle);
+ const P=(px,py,pz)=>[cx+(px*cos-py*sin)*s, cy+((px*sin+py*cos)*0.48-pz)*s];
+ const poly=(pts,f)=>{x.fillStyle=f;x.beginPath();x.moveTo(...pts[0]);pts.slice(1).forEach(q=>x.lineTo(...q));x.closePath();x.fill()};
+ const box=(bx,by,bz,bw,bd,bh,top,side)=>{
+  poly([P(bx+bw,by,bz+bh),P(bx+bw,by+bd,bz+bh),P(bx+bw,by+bd,bz),P(bx+bw,by,bz)],side);
+  poly([P(bx,by+bd,bz+bh),P(bx+bw,by+bd,bz+bh),P(bx+bw,by+bd,bz),P(bx,by+bd,bz)],side);
+  poly([P(bx,by,bz+bh),P(bx+bw,by,bz+bh),P(bx+bw,by+bd,bz+bh),P(bx,by+bd,bz+bh)],top);};
+ const W=b.w/2,D=b.d/2;
+ box(-W,-D,0,b.w,b.d,1.6,'#166534','#0b3520');                 // green PCB
+ box(-9,-9,1.6,18,18,2.2,'#1f2937','#111827');                 // SoC
+ const pins=b.gpio.includes('26')?13:20;                        // GPIO header
+ box(-W+3,-D+2,1.6,pins*2.54,5.1,8.5,'#111827','#030712');
+ x.fillStyle='#d4af37';
+ for(let i=0;i<pins;i++)for(let r=0;r<2;r++){const p=P(-W+4.3+i*2.54,-D+3.3+r*2.54,10.4);x.fillRect(p[0]-1,p[1]-1,2,2);}
+ const spec={'ethernet':[16,13,13,'#9ca3af'],'usb-a':[13,14,8,'#d1d5db'],'hdmi':[15,11,6,'#374151'],
+  'micro-hdmi':[11,8,4,'#374151'],'mini-hdmi':[11,8,4,'#374151'],'usb-c':[9,8,4,'#9ca3af'],
+  'micro-usb':[8,6,4,'#9ca3af'],'audio':[7,12,7,'#2563eb'],'rca':[9,10,10,'#eab308'],'microsd':[12,11,2,'#111827']};
+ let px=-W+4;
+ b.ports.forEach(pt=>{const q=spec[pt];if(!q)return;
+  if(pt==='microsd')box(W-13,-6,1.6,q[0],q[1],q[2],q[3],'#030712');
+  else{box(px,D-q[1]+3,1.6,q[0],q[1],q[2],q[3],'#4b5563');px+=q[0]+3;}});
+ [[-W+3.5,-D+3.5],[W-3.5,-D+3.5],[-W+3.5,D-3.5],[W-3.5,D-3.5]].forEach(([hx,hy])=>{
+  const p=P(hx,hy,1.8);x.fillStyle='#05070c';x.beginPath();x.arc(p[0],p[1],2.4*s*0.4+1,0,7);x.fill();
+  x.strokeStyle='#d4af37';x.stroke();});
+ const lp=P(0,D*0.35,2);x.fillStyle='rgba(255,255,255,.85)';
+ x.font=`700 ${Math.max(9,4.4*s)}px Segoe UI`;x.textAlign='center';
+ x.fillText(b.soc,lp[0],lp[1]);}
+function build(){
+ drawGirl();
+ const grid=document.getElementById('puromo-boards');
+ BOARDS.forEach(b=>{
+  const card=document.createElement('div');
+  card.style.cssText='background:#12172a;border:1px solid #2a2f42;border-radius:14px;padding:12px;cursor:pointer;transition:transform .35s,border-color .35s,box-shadow .35s';
+  card.innerHTML=`<canvas width="380" height="220" style="width:100%;display:block"></canvas>
+   <div style="font-weight:700;color:#e2e8f0;margin-top:6px">${b.name} <span style="color:#f43f5e">(${b.year})</span></div>
+   <div style="color:#8892a4;font-size:.82rem;margin-top:3px">${b.w}x${b.d}mm · ${b.gpio} · ${b.soc}</div>
+   <div style="color:#9db8e8;font-size:.82rem;margin-top:2px">${b.note}</div>`;
+  const cv=card.querySelector('canvas');let angle=-0.5,raf=null,zoom=1;
+  renderBoard(cv,b,angle,zoom);
+  card.addEventListener('mouseenter',()=>{
+   card.style.transform='scale(1.14)';card.style.zIndex='5';card.style.position='relative';
+   card.style.borderColor='#f43f5e';card.style.boxShadow='0 24px 60px rgba(244,63,94,.35)';
+   const step=()=>{angle+=0.012;zoom=Math.min(1.45,zoom+0.02);renderBoard(cv,b,angle,zoom);raf=requestAnimationFrame(step)};
+   step();});
+  card.addEventListener('mouseleave',()=>{
+   card.style.transform='';card.style.zIndex='';card.style.borderColor='#2a2f42';card.style.boxShadow='';
+   cancelAnimationFrame(raf);angle=-0.5;zoom=1;renderBoard(cv,b,angle,zoom);});
+  card.addEventListener('click',()=>{
+   document.getElementById('puromo-picker').style.display='none';
+   const input=document.querySelector('input[type="text"],input:not([type])');
+   if(input){input.value=b.name;input.focus();
+    input.dispatchEvent(new Event('input',{bubbles:true}));}});
+  grid.appendChild(card);});
+ document.getElementById('puromo-picker-skip').onclick=()=>
+  document.getElementById('puromo-picker').style.display='none';}
+window.puromoShowPicker=function(){
+ const el=document.getElementById('puromo-picker');
+ if(!el.dataset.built){build();el.dataset.built='1';}
+ el.style.display='block';};
 })();
 </script>
 
