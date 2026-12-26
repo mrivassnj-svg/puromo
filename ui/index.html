@@ -680,7 +680,7 @@ function buildShell3D(geom) {
   const BT=geom.board_thickness_mm,SOH=geom.standoff_height_mm;
   const OX=geom.pcb_offset_x,OZ=geom.pcb_offset_y;
   const Z=y=>H-y;                       // ONE mapping: shell y -> world z
-  const EXPLODE=14;                     // modest lift, alignment readable
+  const EXPLODE=24;                     // modest lift, alignment readable
   const mat=(c,o=1,s=60)=>new THREE.MeshPhongMaterial({color:new THREE.Color(c),opacity:o,transparent:o<1,shininess:s});
   const box=(w,h,d,c,x,y,z,o=1)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat(c,o));
     m.position.set(x,y,z);scene.add(m);return m;};
@@ -760,7 +760,7 @@ function buildShell3D(geom) {
     scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(
       [new THREE.Vector3(ex,splitY,ez),new THREE.Vector3(ex,lidY,ez)]),edgeMat));});
   controls.target.set(W/2,(lidY+piY)/2,H/2);
-  camera.position.set(W/2-W*0.55,lidY+D*1.5,H/2+H*2.1);
+  camera.position.set(W/2-W*0.35,lidY+D*2.2,H/2+H*1.7);
   controls.update();
   draw2D(geom);
   updateDimKV(geom);
