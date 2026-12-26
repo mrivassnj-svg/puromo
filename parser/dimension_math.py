@@ -167,6 +167,8 @@ class ShellGeometry:
     # Joystick aperture
     joystick_aperture: Circle = field(default_factory=lambda: Circle(0, 0, 0))
     port_apertures: List[Rect] = field(default_factory=list)
+    board_width_mm: float = 0.0
+    board_height_mm: float = 0.0
     display_width_mm: float = 0.0
     display_height_mm: float = 0.0
     joystick_center_mm: list = field(default_factory=list)
@@ -213,6 +215,8 @@ class DimensionMath:
         g = ShellGeometry()
         self._compute_envelope(g)
         self._compute_pcb_placement(g)
+        g.board_width_mm = self._f('board_width_mm')
+        g.board_height_mm = self._f('board_height_mm')
         g.display_width_mm = self._f('display_width_mm')
         g.display_height_mm = self._f('display_height_mm')
         g.joystick_center_mm = list(self.s.get('joystick_center_mm') or [])
