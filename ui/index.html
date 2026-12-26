@@ -148,7 +148,7 @@ table.dt tr:hover td{background:rgba(79,142,247,.04)}
     <label><input type="checkbox" id="inc-battery" style="width:auto;margin-right:5px"/>Battery Bay</label>
     <input id="bat-size" type="text" value="50,20,6" placeholder="W,H,D mm" style="margin-top:4px"/>
     <div class="btn-row">
-      <button class="btn btn-secondary" id="btn-pipeline" onclick="doPipeline()">▶ Run Pipeline (7 stages)</button>
+      <button class="btn btn-secondary" id="btn-pipeline" onclick="doPipeline()">▶ Run Pipeline</button>
     </div>
   </div>
 
@@ -854,7 +854,7 @@ function renderPowerBudget(pb) {
 }
 
 // ═══════════════════════════════════════════════════════
-function renderAsmVisual(){const S=[['1 Prepare','shell parts','#9ca3af'],['2 Inserts','corner bosses','#c8a820'],['3 Pi in','standoffs','#065f46'],['4 HAT on','40-pin header','#374151'],['5 Cables','port cutouts','#f59e0b'],['6 Button caps','lid apertures','#ef4444'],['7 Display','lid window','#38bdf8'],['8 Close lid','snap tabs','#22c55e'],['9 Power test','screen + keys','#a78bfa']];document.getElementById('asm-visual').innerHTML=S.map(s=>'<div style="background:#1f2937;border-radius:10px;padding:10px;text-align:center"><svg viewBox="0 0 100 70" style="width:100%"><rect x="15" y="25" width="70" height="32" rx="6" fill="'+s[2]+'"/><rect x="38" y="30" width="24" height="22" fill="#0b1220" opacity=".55"/><circle cx="25" cy="41" r="5" fill="#0b1220" opacity=".7"/><rect x="70" y="34" width="9" height="5" fill="#0b1220" opacity=".7"/><rect x="70" y="44" width="9" height="5" fill="#0b1220" opacity=".7"/></svg><div style="color:#fff;font-weight:700">'+s[0]+'</div><div style="color:#d1d5db;font-size:12px">'+s[1]+'</div></div>').join('');}
+function renderAsmVisual(){const S=[['1 Prepare','shell parts','#9ca3af'],['2 Inserts','corner bosses','#c8a820'],['3 Pi in','standoffs','#065f46'],['4 HAT on','40-pin header','#374151'],['5 Cables','port cutouts','#f59e0b'],['6 Button caps','lid apertures','#ef4444'],['7 Display','lid window','#38bdf8'],['8 Close lid','snap tabs','#22c55e'],['9 Power test','screen + keys','#a78bfa']];(document.getElementById('asm-visual')||{}).innerHTML=S.map(s=>'<div style="background:#1f2937;border-radius:10px;padding:10px;text-align:center"><svg viewBox="0 0 100 70" style="width:100%"><rect x="15" y="25" width="70" height="32" rx="6" fill="'+s[2]+'"/><rect x="38" y="30" width="24" height="22" fill="#0b1220" opacity=".55"/><circle cx="25" cy="41" r="5" fill="#0b1220" opacity=".7"/><rect x="70" y="34" width="9" height="5" fill="#0b1220" opacity=".7"/><rect x="70" y="44" width="9" height="5" fill="#0b1220" opacity=".7"/></svg><div style="color:#fff;font-weight:700">'+s[0]+'</div><div style="color:#d1d5db;font-size:12px">'+s[1]+'</div></div>').join('');}
 //  Safety checklist
 // ═══════════════════════════════════════════════════════
 function renderSafety(checks) {
@@ -1210,18 +1210,18 @@ async function doPipeline() {
         }
       } catch(e) { /* stage 1 will report the bad JSON */ }
     }
-    for (let n = 1; n <= 7; n++) {
+    for (const n of [1,2,3,6,7]) {
       showStage(n);
       const res = await runStage(n);
       if (res === false) { statusErr(`Pipeline stopped at stage ${n}: ` + (document.getElementById('status-msg')?.textContent || 'failed')); break; }
       if (n === 7 && res === true) statusOk('Pipeline complete ✓ (print package created; nothing was sent to a printer)');
     }
     await refreshFiles();
-  } finally { btn.disabled=false; btn.innerHTML='▶ Run Pipeline (7 stages)'; }
+  } finally { btn.disabled=false; btn.innerHTML='▶ Run Pipeline'; }
 }
 
 function renderConflicts(conflicts) {
-  const el=document.getElementById('conflict-list');
+  const el=document.getElementById('conflict-list'); if(!el) return;
   const shared=(typeof currentPinout !== 'undefined' && currentPinout && currentPinout.shared_buses) || [];
   const sharedHtml=shared.length?`<div style="font-size:.78rem;color:var(--muted);margin-top:6px">Shared bus pins (by design, not conflicts): ${shared.map(s=>`${s.gpio_key} ${s.role} — ${(s.shared_by||[]).join(' + ')}`).join(' · ')}</div>`:'';
   if(!conflicts.length){el.innerHTML='<span style="color:var(--green);font-size:.8rem">✓ No conflicts detected.</span>'+sharedHtml;return;}
@@ -1236,21 +1236,21 @@ function renderConflicts(conflicts) {
 function renderSpecs(specs) {
   const fas=specs.bom_hardware?.fasteners||{};
   const wsHat=specs.bom_hardware?.waveshare_hat||{};
-  document.querySelector('#bom-table tbody').innerHTML=
+  (document.querySelector('#bom-table tbody')||{}).innerHTML=
     [...Object.values(fas),...Object.values(wsHat)].map(f=>`<tr><td>${f.description||''}</td><td>${f.qty||'—'}</td><td>${f.purpose||''}</td></tr>`).join('');
   const fil=specs.bom_filament||{};
-  document.getElementById('fil-table').innerHTML=
+  (document.getElementById('fil-table')||{}).innerHTML=
     `<thead><tr><th>Item</th><th>Value</th></tr></thead><tbody>`+
     [['Volume',fil.estimated_volume_cm3+' cm³'],['Mass',fil.estimated_mass_g+' g'],
      ['Cost','$'+fil.estimated_cost_usd+' USD'],['Print time',fil.estimated_print_hours+' hr'],
      ['Material',fil.recommended_material]].map(r=>`<tr><td>${r[0]}</td><td style="font-family:monospace">${r[1]}</td></tr>`).join('')+'</tbody>';
-  document.getElementById('steps-list').innerHTML=
+  (document.getElementById('steps-list')||{}).innerHTML=
     (specs.assembly_steps||[]).map(s=>`<div style="display:flex;gap:12px;padding:10px 0;border-bottom:1px solid var(--border)">
       <div style="width:26px;height:26px;border-radius:50%;background:var(--accent);display:flex;align-items:center;justify-content:center;font-size:.75rem;font-weight:700;flex-shrink:0">${s.step}</div>
       <div><b style="font-size:.82rem">${s.title}</b><br><span style="font-size:.76rem;color:var(--muted)">${s.detail}</span></div>
     </div>`).join('');
   const ps=specs.print_settings||{};
-  document.getElementById('print-settings').innerHTML=Object.entries(ps).map(([k,v])=>
+  (document.getElementById('print-settings')||{}).innerHTML=Object.entries(ps).map(([k,v])=>
     `<b style="color:var(--text)">${k.replace(/_/g,' ')}</b>: `+
     Object.entries(v).map(([kk,vv])=>`${kk}: ${vv}`).join(' · ')+'<br/>').join('');
   const tol=specs.tolerances||{};
