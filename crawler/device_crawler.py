@@ -472,6 +472,7 @@ class DeviceSpec:
 
     button_positions_mm: list = field(default_factory=list)
     joystick_center_mm: tuple = field(default_factory=tuple)
+    display_center_mm: tuple = field(default_factory=tuple)
     joystick_diameter_mm: float = 0.0
 
     compatible_boards: list = field(default_factory=list)
