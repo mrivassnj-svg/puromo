@@ -197,10 +197,8 @@ table.dt tr:hover td{background:rgba(79,142,247,.04)}
   <div class="step-btn active" onclick="showStage(1)">1. Crawl / Lookup<span class="st" id="step-dot-1"></span></div>
   <div class="step-btn" onclick="showStage(2)">2. Dimensions<span class="st" id="step-dot-2"></span></div>
   <div class="step-btn" onclick="showStage(3)">3. Build Plan<span class="st" id="step-dot-3"></span></div>
-  <div class="step-btn" onclick="showStage(4)">4. Blender STL<span class="st" id="step-dot-4"></span></div>
-  <div class="step-btn" onclick="showStage(5)">5. Firmware<span class="st" id="step-dot-5"></span></div>
-  <div class="step-btn" onclick="showStage(6)">6. PDF Report<span class="st" id="step-dot-6"></span></div>
-  <div class="step-btn" onclick="showStage(7)">7. Print<span class="st" id="step-dot-7"></span></div>
+      <div class="step-btn" onclick="showStage(6)">4. PDF Report<span class="st" id="step-dot-6"></span></div>
+  <div class="step-btn" onclick="showStage(7)">5. Print<span class="st" id="step-dot-7"></span></div>
 </div>
 <div id="pipeline-alerts"></div>
 <div class="stage-head" id="stage-head-1" style="display:none"><div class="stage-head-inner">
@@ -221,26 +219,14 @@ table.dt tr:hover td{background:rgba(79,142,247,.04)}
   <div class="stage-summary" id="stage-summary-3">Parts list, filament, pinout — what you need to assemble it.</div>
   <button class="btn btn-secondary" onclick="runStage(3)">↻ Re-run stage 3</button>
 </div></div>
-<div class="stage-head" id="stage-head-4" style="display:none"><div class="stage-head-inner">
-  <div class="stage-title">4. Blender STL</div>
-  <span class="stage-status" id="stage-status-4">not run</span>
-  <div class="stage-summary" id="stage-summary-4">Printable STL from the same numbers.</div>
-  <button class="btn btn-secondary" onclick="runStage(4)">↻ Re-run stage 4</button>
-</div></div>
-<div class="stage-head" id="stage-head-5" style="display:none"><div class="stage-head-inner">
-  <div class="stage-title">5. Firmware</div>
-  <span class="stage-status" id="stage-status-5">not run</span>
-  <div class="stage-summary" id="stage-summary-5">Starter code for joystick, keys, screen.</div>
-  <button class="btn btn-secondary" onclick="runStage(5)">↻ Re-run stage 5</button>
-</div></div>
 <div class="stage-head" id="stage-head-6" style="display:none"><div class="stage-head-inner">
-  <div class="stage-title">6. PDF Report</div>
+  <div class="stage-title">4. PDF Report</div>
   <span class="stage-status" id="stage-status-6">not run</span>
   <div class="stage-summary" id="stage-summary-6">PDF of the whole design.</div>
   <button class="btn btn-secondary" onclick="runStage(6)">↻ Re-run stage 6</button>
 </div></div>
 <div class="stage-head" id="stage-head-7" style="display:none"><div class="stage-head-inner">
-  <div class="stage-title">7. Print</div>
+  <div class="stage-title">5. Print</div>
   <span class="stage-status" id="stage-status-7">not run</span>
   <div class="stage-summary" id="stage-summary-7">Print package ZIP. Never starts a printer by itself.</div>
   <button class="btn btn-secondary" onclick="runStage(7)">↻ Re-run stage 7</button>
@@ -400,104 +386,6 @@ table.dt tr:hover td{background:rgba(79,142,247,.04)}
 
 <!-- ── FILES ── -->
 <!-- ── FIRMWARE ── -->
-<div id="t-firmware" class="tab-pane" style="display:none">
-  <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
-
-    <div class="card" style="grid-column:1/-1">
-      <h3>Generate Firmware</h3>
-      <p style="font-size:.8rem;color:var(--muted);margin-bottom:12px">
-        Generates a complete runnable Python firmware tree for your handheld device:
-        boot sequence, driver files, cooperative asyncio scheduler, EventBus, and application FSM.
-      </p>
-      <div class="btn-row">
-        <button class="btn btn-primary" id="btn-fw-gen" onclick="generateFirmware()">⚡ Generate Firmware</button>
-        <button class="btn btn-secondary" onclick="loadFwArchitecture()">📐 View Architecture</button>
-      </div>
-    </div>
-
-    <div class="card" style="grid-column:1/-1">
-      <h3>Boot Sequence</h3>
-      <div id="fw-boot-phases"></div>
-    </div>
-
-    <div class="card">
-      <h3>Driver Load Order</h3>
-      <div id="fw-load-order" style="font-family:monospace;font-size:.78rem;color:var(--muted);line-height:1.8"></div>
-    </div>
-
-    <div class="card">
-      <h3>Async Task Scheduler</h3>
-      <table class="dt" id="fw-tasks">
-        <thead><tr><th>Task</th><th>Interval</th><th>Priority</th><th>CPU%</th></tr></thead>
-        <tbody></tbody>
-      </table>
-      <div id="fw-scheduler-notes" style="font-size:.74rem;color:var(--muted);margin-top:10px;line-height:1.7"></div>
-    </div>
-
-    <div class="card" style="grid-column:1/-1">
-      <h3>EventBus Message Types</h3>
-      <table class="dt" id="fw-events">
-        <thead><tr><th>Event</th><th>Fields</th></tr></thead>
-        <tbody></tbody>
-      </table>
-    </div>
-
-    <div class="card" style="grid-column:1/-1">
-      <h3>Generated Files</h3>
-      <div style="display:flex;gap:12px">
-        <div style="width:220px;flex-shrink:0">
-          <div id="fw-file-tree" style="font-family:monospace;font-size:.78rem;line-height:2;color:var(--muted)"></div>
-        </div>
-        <div style="flex:1;min-width:0">
-          <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
-            <span style="font-size:.78rem;color:var(--muted)" id="fw-viewing-label">Select a file →</span>
-            <button class="btn btn-secondary" style="padding:4px 10px;font-size:.74rem" onclick="downloadFwFile()">⬇ Download</button>
-          </div>
-          <pre id="fw-code-view" style="background:#050710;border:1px solid var(--border);border-radius:6px;
-            padding:12px;font-size:.73rem;color:#9fb3cc;overflow:auto;max-height:420px;white-space:pre;
-            font-family:monospace;line-height:1.6"></pre>
-        </div>
-      </div>
-    </div>
-
-    <div class="card" style="grid-column:1/-1">
-      <div class="btn-row">
-        <button class="btn btn-green" onclick="downloadFwReadme()">⬇ README_FIRMWARE.md</button>
-        <button class="btn btn-secondary" onclick="downloadFwZip()">⬇ Download All (zip)</button>
-      </div>
-    </div>
-
-  </div>
-</div>
-
-<div id="t-files" class="tab-pane" style="display:none">
-  <div class="card">
-    <h3>Generated Output Files</h3>
-    <div id="file-list" style="display:flex;flex-direction:column;gap:7px"></div>
-    <div class="btn-row" style="margin-top:10px">
-      <button class="btn btn-secondary" onclick="refreshFiles()">↻ Refresh</button>
-      <button class="btn btn-secondary" onclick="startBlenderLogPoll()">🔄 Watch Blender Log</button>
-    </div>
-  </div>
-  <div class="card">
-    <h3>Blender Log <span id="blender-log-status" style="font-size:.72rem;color:var(--muted)"></span></h3>
-    <div id="log">—</div>
-  </div>
-  <div class="card" id="saved-builds-card">
-    <h3>Saved Builds</h3>
-    <p style="font-size:.78rem;color:var(--muted);margin-bottom:10px">Saved on the server (data/saved_builds/) — loadable from any browser or device that can reach this server. Replaces the old localStorage saves.</p>
-    <div id="saved-builds-list" style="display:flex;flex-direction:column;gap:7px"></div>
-    <div class="btn-row" style="margin-top:8px">
-      <input id="save-slot-name" type="text" placeholder="Build name…" style="flex:1;min-width:0"/>
-      <button class="btn btn-green" onclick="saveBuild()">💾 Save Current</button>
-    </div>
-  </div>
-</div>
-
-</main>
-</div>
-<div id="status-bar"><div id="status-dot"></div><span id="status-msg">Ready</span></div>
-
 <script>
 // ═══════════════════════════════════════════════════════
 //  State
@@ -987,7 +875,7 @@ function statusOk(m){status(m,'var(--green)');}
 function statusErr(m){status(m,'var(--red)');}
 function statusBusy(m){status(m,'var(--yellow)');}
 
-const PANE_STAGE = {'t-spec':1,'t-3d':2,'t-geom':2,'t-pinout':3,'t-wiring':3,'t-asm':3,'t-files':4,'t-firmware':5,'t-report':6,'t-print':7};
+const PANE_STAGE = {'t-spec':1,'t-3d':2,'t-geom':2,'t-pinout':3,'t-wiring':3,'t-asm':3,'t-report':6,'t-print':7};
 let currentStage = 1;
 function showStage(n) {
   currentStage = n;
