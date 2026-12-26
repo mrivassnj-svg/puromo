@@ -2349,25 +2349,21 @@ async function renderSavedBuilds() {
 
 
 
-<!-- Puromo opening cutscene v2 -->
+
+
+<!-- Puromo opening cutscene v3 -->
 <div id="puromo-intro" style="position:fixed;inset:0;z-index:9999;background:#05070c;overflow:hidden;font-family:'Segoe UI',system-ui,sans-serif">
 <canvas id="puromo-intro-canvas" style="width:100%;height:100%;display:block"></canvas>
-<div style="position:absolute;left:0;right:0;bottom:9%;text-align:center;color:#e2e8f0;pointer-events:none">
-<div style="font-size:2.6rem;font-weight:800;letter-spacing:2px;text-shadow:0 0 30px #4f8ef7">PUROMO プロモ</div>
-<div id="puromo-intro-caption" style="font-size:1.05rem;color:#9db8e8;margin-top:6px">The actual stack, layer by layer.</div>
-<div style="margin-top:20px;color:#8892a4;font-size:.9rem">Press <b style="color:#fff">ENTER</b> to build · click to skip</div>
+<div style="position:absolute;left:0;right:0;bottom:8%;text-align:center;pointer-events:none">
+<div id="puromo-word" style="font-size:3.2rem;font-weight:800;letter-spacing:3px;color:#fff;text-shadow:0 0 34px #f43f5e;opacity:0;transform:scale(1.6)"></div>
+<div style="margin-top:18px;color:#8892a4;font-size:.9rem">Press <b style="color:#fff">ENTER</b> to build · click to skip</div>
 </div></div>
 <script>
 (function(){
 const cv=document.getElementById('puromo-intro-canvas'),ctx=cv.getContext('2d');
-const cap=document.getElementById('puromo-intro-caption');
-const scenes=[[0,'Layer 1 — shell bottom. Standoffs, snap-fits, port cutouts.'],
-[2.5,'Layer 2 — Raspberry Pi Zero 2 W. SD on the key side, micro-USB left, micro-HDMI right.'],
-[5,'Layer 3 — 40-pin GPIO header. The 11.5mm mated gap sets shell depth.'],
-[7,'Layer 4 — Waveshare 1.3" 240x240 HAT. Joystick left, screen center, KEY1-3 right.'],
-[9.5,'Layer 5 — lid. Screen window, joystick nub hole, rectangular key apertures.'],
-[11.5,'Measured, modeled, printed. This is Puromo.']];
-let start=performance.now(),done=false;
+const word=document.getElementById('puromo-word');
+const words=[[0,'PUROMU プロモ'],[2,"You've built it."],[4,'Now build it.']];
+let start=performance.now(),done=false,shown=-1;
 function resize(){cv.width=innerWidth;cv.height=innerHeight}resize();addEventListener('resize',resize);
 function iso(x,y,z){return [cv.width/2+(x-y)*0.82, cv.height*0.40+(x+y)*0.48-z]}
 function poly(pts,fill){ctx.fillStyle=fill;ctx.beginPath();ctx.moveTo(...pts[0]);pts.slice(1).forEach(q=>ctx.lineTo(...q));ctx.closePath();ctx.fill()}
@@ -2375,55 +2371,97 @@ function box(x,y,z,w,d,h,top,side){
  poly([iso(x+w,y,z+h),iso(x+w,y+d,z+h),iso(x+w,y+d,z),iso(x+w,y,z)],side);
  poly([iso(x,y+d,z+h),iso(x+w,y+d,z+h),iso(x+w,y+d,z),iso(x,y+d,z)],side);
  poly([iso(x,y,z+h),iso(x+w,y,z+h),iso(x+w,y+d,z+h),iso(x,y+d,z+h)],top);}
-function label(x,y,z,text,color){const p=iso(x,y,z);ctx.fillStyle=color||'#cfe2ff';ctx.font='600 13px Segoe UI';
- ctx.strokeStyle='rgba(159,184,232,.7)';ctx.beginPath();ctx.moveTo(p[0],p[1]);ctx.lineTo(p[0]+46,p[1]-22);ctx.stroke();
- ctx.fillText(text,p[0]+50,p[1]-26);}
 const ease=t=>Math.max(0,Math.min(1,t));
-function drop(t,at){return (1-ease((t-at)/1.6))*220}
+// bushido slice: part flies in left->right along a slash, white blade streak + sparks
+function fly(t,at){const k=ease((t-at)/0.55);return {dx:(1-k)*(1-k)*-900, k}}
+function slash(t,at,y){const k=ease((t-at)/0.4);if(k<=0||k>=1)return;
+ ctx.save();ctx.globalAlpha=1-k;ctx.strokeStyle='#fff';ctx.lineWidth=5;
+ ctx.shadowColor='#f43f5e';ctx.shadowBlur=24;
+ const x=-200+k*(cv.width+400);ctx.beginPath();ctx.moveTo(x-260,y+90);ctx.lineTo(x,y-90);ctx.stroke();
+ ctx.strokeStyle='#fda4af';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x-300,y+110);ctx.lineTo(x-30,y-80);ctx.stroke();
+ ctx.fillStyle='#fde68a';for(let i=0;i<14;i++){const a=i*2.4+k*9;
+  ctx.fillRect(x+Math.cos(a)*70*k,y+Math.sin(a)*40*k,3,3);}ctx.restore();}
+function layer(t,at,draw,y){const f=fly(t,at);if(f.k<=0)return;
+ ctx.save();ctx.translate(f.dx,0);draw();ctx.restore();slash(t,at,y||cv.height*0.42);}
+function girl(cx,cy,s,t){
+ // original shrine-maiden mascot: ponytail, red/white outfit, peace sign, rosy cheeks, closed happy eyes, huge open smile
+ ctx.save();ctx.translate(cx,cy);ctx.scale(s,s);
+ ctx.fillStyle='#7c2d12';ctx.beginPath();ctx.ellipse(58,-118,20,86,0.5,0,7);ctx.fill(); // ponytail
+ ctx.fillStyle='#f43f5e';ctx.beginPath();ctx.arc(38,-168,13,0,7);ctx.fill(); // hair tie
+ ctx.fillStyle='#3f1d0b';ctx.beginPath();ctx.arc(0,-128,56,0,7);ctx.fill(); // hair
+ ctx.fillStyle='#ffe3c2';ctx.beginPath();ctx.arc(0,-112,46,0,7);ctx.fill(); // face
+ ctx.fillStyle='#3f1d0b';ctx.beginPath();ctx.arc(0,-140,48,Math.PI,0);ctx.fill(); // fringe
+ // closed happy eyes (arcs)
+ ctx.strokeStyle='#1f2937';ctx.lineWidth=5;ctx.lineCap='round';
+ ctx.beginPath();ctx.arc(-19,-112,10,Math.PI*1.08,Math.PI*1.92);ctx.stroke();
+ ctx.beginPath();ctx.arc(19,-112,10,Math.PI*1.08,Math.PI*1.92);ctx.stroke();
+ // rosy cheeks
+ ctx.fillStyle='rgba(244,63,94,.65)';
+ ctx.beginPath();ctx.ellipse(-31,-92,12,7,0,0,7);ctx.fill();
+ ctx.beginPath();ctx.ellipse(31,-92,12,7,0,0,7);ctx.fill();
+ // huge open smile
+ ctx.fillStyle='#7f1d1d';ctx.beginPath();ctx.arc(0,-94,19,0,Math.PI);ctx.fill();
+ ctx.fillStyle='#fff';ctx.fillRect(-19,-96,38,6);
+ ctx.fillStyle='#fb7185';ctx.beginPath();ctx.ellipse(0,-80,10,5,0,0,7);ctx.fill();
+ // body: white top, red skirt/sash
+ ctx.fillStyle='#f8fafc';ctx.beginPath();ctx.moveTo(-34,-62);ctx.lineTo(34,-62);ctx.lineTo(24,8);ctx.lineTo(-24,8);ctx.fill();
+ ctx.fillStyle='#e11d48';ctx.fillRect(-26,-16,52,15);
+ ctx.beginPath();ctx.moveTo(-24,0);ctx.lineTo(24,0);ctx.lineTo(46,74);ctx.lineTo(-46,74);ctx.fill();
+ // left arm down, right arm up peace sign
+ ctx.strokeStyle='#ffe3c2';ctx.lineWidth=15;
+ ctx.beginPath();ctx.moveTo(-30,-52);ctx.lineTo(-58,6);ctx.stroke();
+ const bob=Math.sin(t*6)*4;
+ ctx.beginPath();ctx.moveTo(30,-52);ctx.lineTo(66,-104+bob);ctx.stroke();
+ ctx.lineWidth=6;ctx.beginPath();ctx.moveTo(66,-104+bob);ctx.lineTo(56,-134+bob);ctx.stroke();
+ ctx.beginPath();ctx.moveTo(66,-104+bob);ctx.lineTo(78,-132+bob);ctx.stroke();
+ ctx.restore();}
 function frame(now){
- if(done)return; const t=(now-start)/1000;
- for(const [at,text] of scenes) if(t>=at)cap.textContent=text;
+ if(done)return;const t=(now-start)/1000;
+ words.forEach(([at,text],i)=>{if(t>=at&&shown<i){shown=i;word.textContent=text;
+  word.style.transition='none';word.style.opacity='0';word.style.transform='scale(1.7) rotate(-3deg)';
+  requestAnimationFrame(()=>{word.style.transition='all .28s cubic-bezier(.2,2.4,.4,1)';
+   word.style.opacity='1';word.style.transform='scale(1) rotate(0deg)';});}});
  ctx.fillStyle='#05070c';ctx.fillRect(0,0,cv.width,cv.height);
- ctx.strokeStyle='rgba(79,142,247,.16)';
+ ctx.strokeStyle='rgba(79,142,247,.15)';
  for(let i=-10;i<=10;i++){let a=iso(i*32,-320,0),b=iso(i*32,320,0);ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b);ctx.stroke();
   a=iso(-320,i*32,0);b=iso(320,i*32,0);ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b);ctx.stroke();}
- // L1 shell bottom 290x144 with standoffs
- box(-145,-72,0,290,144,20,'#1e3a5f','#10233c');
- [[-128,-55],[118,-55],[-128,45],[118,45]].forEach(([x,y])=>box(x,y,20,12,12,14,'#2b4d7a','#18304f'));
- if(t>0.4)label(-145,72,20,'shell bottom');
- // L2 Pi Zero 2: board, SD right(key side), 2x micro-USB top-left, micro-HDMI right of them, SoC
- if(t>2){const z=34+drop(t,2);
-  box(-130,-58,z,260,116,7,'#14532d','#0b3520');
-  box(-118,-72,z+2,34,14,8,'#9ca3af','#6b7280'); label(-118,-72,z+10,'micro-USB x2');
-  box(-60,-72,z+2,44,14,8,'#9ca3af','#6b7280');  label(-60,-72,z+10,'micro-HDMI');
-  box(112,-20,z+2,22,40,6,'#111827','#030712');  label(112,20,z+8,'microSD');
-  box(-30,-25,z+7,52,52,6,'#1f2937','#111827');  label(-30,27,z+13,'RP3A0 SoC');}
- // L3 GPIO header 2x20
- if(t>4.5){const z=48+drop(t,4.5);
-  box(-105,-52,z,210,16,12,'#111827','#030712');
-  ctx.fillStyle='#d4af37';for(let i=0;i<20;i++){const p=iso(-100+i*10.5,-48,z+12);ctx.fillRect(p[0]-1.5,p[1]-1.5,3,3);
-   const q=iso(-100+i*10.5,-40,z+12);ctx.fillRect(q[0]-1.5,q[1]-1.5,3,3);}
-  label(-105,-52,z+12,'GPIO 2x20 · 11.5mm gap');}
- // L4 HAT: board, screen center glowing, joystick left, rectangular keys right, corner screws
- if(t>6.5){const z=66+drop(t,6.5),glow=0.65+0.35*Math.sin(t*3);
+ const H=cv.height*0.42;
+ layer(t,0.2,()=>{box(-145,-72,0,290,144,20,'#1e3a5f','#10233c');
+  [[-128,-55],[118,-55],[-128,45],[118,45]].forEach(([x,y])=>box(x,y,20,12,12,14,'#2b4d7a','#18304f'));},H+70);
+ layer(t,1.1,()=>{const z=34;box(-130,-58,z,260,116,7,'#14532d','#0b3520');
+  box(-118,-72,z+2,34,14,8,'#9ca3af','#6b7280');box(-60,-72,z+2,44,14,8,'#9ca3af','#6b7280');
+  box(112,-20,z+2,22,40,6,'#111827','#030712');box(-30,-25,z+7,52,52,6,'#1f2937','#111827');},H+30);
+ layer(t,2.0,()=>{const z=48;box(-105,-52,z,210,16,12,'#111827','#030712');
+  ctx.fillStyle='#d4af37';for(let i=0;i<20;i++){let p=iso(-100+i*10.5,-48,z+12);ctx.fillRect(p[0]-1.5,p[1]-1.5,3,3);
+   p=iso(-100+i*10.5,-40,z+12);ctx.fillRect(p[0]-1.5,p[1]-1.5,3,3);}},H);
+ layer(t,2.9,()=>{const z=66,glow=0.65+0.35*Math.sin(t*3);
   box(-130,-60,z,260,120,7,'#172554','#0f1c3f');
   box(-52,-44,z+7,104,88,9,'#0a1a33','#061224');
   poly([iso(-45,-37,z+17),iso(45,-37,z+17),iso(45,37,z+17),iso(-45,37,z+17)],`rgba(79,142,247,${glow})`);
-  label(-52,-44,z+16,'240x240 ST7789');
-  box(-120,-15,z+7,28,28,10,'#374151','#1f2937'); box(-112,-7,z+17,12,12,14,'#6b7280','#4b5563');
-  label(-120,13,z+17,'5-way joystick');
+  box(-120,-15,z+7,28,28,10,'#374151','#1f2937');box(-112,-7,z+17,12,12,14,'#6b7280','#4b5563');
   for(let i=0;i<3;i++)box(94,-42+i*34,z+7,30,16,11,'#4b5563','#2b3444');
-  label(94,42,z+18,'KEY1 KEY2 KEY3');
   [[-124,-54],[112,-54],[-124,42],[112,42]].forEach(([x,y])=>{const p=iso(x+6,y+6,z+8);
-   ctx.fillStyle='#c0c7d1';ctx.beginPath();ctx.arc(p[0],p[1],6,0,7);ctx.fill();});}
- // L5 lid translucent with apertures suggested
- if(t>9){const z=112+drop(t,9);
-  box(-145,-72,z,290,144,13,'rgba(79,142,247,.42)','rgba(37,74,140,.42)');
+   ctx.fillStyle='#c0c7d1';ctx.beginPath();ctx.arc(p[0],p[1],6,0,7);ctx.fill();});},H-40);
+ layer(t,3.8,()=>{const z=112;
+  box(-145,-72,z,290,144,13,'rgba(79,142,247,.45)','rgba(37,74,140,.45)');
   poly([iso(-52,-44,z+14),iso(52,-44,z+14),iso(52,44,z+14),iso(-52,44,z+14)],'rgba(5,5,8,.85)');
   const jp=iso(-106,0,z+14);ctx.fillStyle='rgba(5,5,8,.9)';ctx.beginPath();ctx.arc(jp[0],jp[1],15,0,7);ctx.fill();
-  for(let i=0;i<3;i++)poly([iso(94,-42+i*34,z+14),iso(124,-42+i*34,z+14),iso(124,-26+i*34,z+14),iso(94,-26+i*34,z+14)],'rgba(5,5,8,.9)');
-  label(-145,72,z+13,'lid — window + apertures');}
- if(t>14)return dismiss();
+  for(let i=0;i<3;i++)poly([iso(94,-42+i*34,z+14),iso(124,-42+i*34,z+14),iso(124,-26+i*34,z+14),iso(94,-26+i*34,z+14)],'rgba(5,5,8,.9)');},H-90);
+ // finale: mascot tosses device, fire reveal, 3s hold
+ if(t>5.2){const k=ease((t-5.2)/1.1);
+  girl(cv.width*0.80,cv.height*0.62,1.15,t);
+  const dx=cv.width*0.80-170*k, dy=cv.height*0.34-Math.sin(k*Math.PI)*190+40*k;
+  ctx.save();ctx.translate(dx,dy);ctx.rotate(k*6.28);
+  ctx.fillStyle='#1e3a5f';ctx.fillRect(-95,-48,190,96);
+  ctx.fillStyle='#0a1a33';ctx.fillRect(-38,-38,76,76);
+  ctx.fillStyle='#4f8ef7';ctx.fillRect(-32,-32,64,64);
+  ctx.fillStyle='#374151';ctx.beginPath();ctx.arc(-68,0,15,0,7);ctx.fill();
+  ctx.fillStyle='#4b5563';for(let i=0;i<3;i++)ctx.fillRect(56,-34+i*26,28,15);
+  ctx.restore();
+  if(k>0.55){for(let i=0;i<46;i++){const a=i*2.7+t*7,r=40+((i*37)%120)*ease((k-0.55)/0.45);
+   ctx.fillStyle=i%3?'rgba(249,115,22,.85)':'rgba(253,224,71,.9)';
+   ctx.beginPath();ctx.arc(dx+Math.cos(a)*r,dy+Math.sin(a)*r*0.62,5+(i%5),0,7);ctx.fill();}}}
+ if(t>9.5)return dismiss(); // finale holds ~3s after reveal
  requestAnimationFrame(frame);}
 function dismiss(){if(done)return;done=true;const el=document.getElementById('puromo-intro');
  el.style.transition='opacity .6s';el.style.opacity='0';setTimeout(()=>el.remove(),650);}
