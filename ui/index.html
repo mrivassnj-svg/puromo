@@ -670,6 +670,20 @@ function resetCamera() {
 }
 
 // Build the 3D shell from geometry data — exploded assembly view so PCB is always visible
+function puromoPrintNote(geom){
+  let el=document.getElementById('puromo-print-note');
+  if(!el){el=document.createElement('div');el.id='puromo-print-note';
+    el.style.cssText='background:#0f2a1a;border:1px solid #22c55e;color:#bbf7d0;border-radius:8px;padding:10px 14px;margin:10px 0;font-size:.85rem';
+    const host=document.getElementById('geom-table');
+    if(host&&host.parentNode)host.parentNode.insertBefore(el,host);}
+  const dc=geom.display_cutout||{};
+  el.textContent='PRINT TRUTH: preview is exploded + translucent so you can see the stack — that part is visual only. '
+    +'The STL is cut by Blender from these same geometry numbers: shell '+geom.shell_width_mm+'x'+geom.shell_height_mm+'x'+geom.shell_depth_mm+'mm'
+    +(dc.w?', display window '+dc.w+'x'+dc.h+'mm at ('+dc.x+','+dc.y+')':'')
+    +', '+(geom.button_apertures||[]).length+' rectangular key apertures'
+    +((geom.joystick_aperture||{}).r?', joystick hole r'+geom.joystick_aperture.r+'mm':'')
+    +'. If the preview looks funny but these numbers match your board, it prints correctly.';
+}
 function buildShell3D(geom) {
   Object.values(shellObjects).forEach(o=>{ if(o) scene.remove(o); });
   shellObjects = {};
@@ -764,6 +778,7 @@ function buildShell3D(geom) {
   controls.update();
   draw2D(geom);
   updateDimKV(geom);
+  puromoPrintNote(geom);
   const badge=document.querySelector('#stage-2 .badge, .stage-head .badge');
   document.querySelectorAll('.badge').forEach(b=>{if(b.textContent.trim()==='not run')b.textContent='done';});
   if(window.setStageStatus) setStageStatus(2,'done','Geometry computed — preview aligned.');
