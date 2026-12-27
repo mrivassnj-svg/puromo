@@ -268,6 +268,25 @@ def join_objects(base_obj, *other_objs):
 # Shell Bottom
 # ---------------------------------------------------------------------------
 
+def lid_bottom_z(geom: dict) -> float:
+    """
+    Z (BU) of the lid's bottom face = the parting line. Single derivation from
+    DimensionMath's depth stack: shell_depth_mm - lid_thickness_mm.
+    """
+    return mm(geom["shell_depth_mm"] - geom.get("lid_thickness_mm", 1.8))
+
+
+def top_board_z(geom: dict) -> float:
+    """
+    Z (BU) of the bottom face of the top board (HAT or chosen Pi), from the same
+    DimensionMath stack: floor + standoff + host PCB + header mated gap.
+    """
+    return mm(geom.get("floor_thickness_mm", 2.5)
+              + geom.get("standoff_height_mm", 3.0)
+              + geom.get("board_thickness_mm", 1.6)
+              + geom.get("gpio_header_mated_gap_mm", 11.5))
+
+
 def build_shell_bottom(geom: dict, col) -> "bpy.types.Object":
     """
     Lower shell half with:
@@ -286,7 +305,7 @@ def build_shell_bottom(geom: dict, col) -> "bpy.types.Object":
     CR  = mm(geom.get("corner_radius_mm",   3.0))
     CR  = min(CR, SW / 4, SH / 4)             # clamp corner radius
 
-    split_z = FT + SOH + BT                    # Z of parting line
+    split_z = lid_bottom_z(geom)               # Z of parting line (walls run full height)
 
     # ── Outer shell ──
     obj = make_rounded_box("Shell_Bottom", SW, SH, split_z, CR, 4, col)
@@ -422,11 +441,9 @@ def build_shell_lid(geom: dict, col) -> "bpy.types.Object":
     FT  = mm(geom.get("floor_thickness_mm", 2.5))
     BT  = mm(geom.get("board_thickness_mm", 1.6))
     SOH = mm(geom.get("standoff_height_mm", 3.0))
-    HSH = mm(geom.get("hat_stack_height_mm", 11.5))
     CR  = min(mm(geom.get("corner_radius_mm", 3.0)), SW / 4, SH / 4)
 
-    split_z = FT + SOH + BT
-    lid_z   = split_z + HSH          # bottom face of lid
+    lid_z   = lid_bottom_z(geom)     # bottom face of lid
 
     # ── Lid plate ──
     obj = make_rounded_box("Shell_Lid", SW, SH, LT, CR, 4, col)
@@ -1195,10 +1212,8 @@ def generate_shell(spec_path: str, output_dir: str = "output", geometry_path: st
     lid_obj = build_shell_lid(geom, col_lid)
 
     # ── PCB assembly — placed at exact Z position inside the shell ───────────
-    FT  = geom.get("floor_thickness_mm",  2.5)
-    SOH = geom.get("standoff_height_mm",  3.0)
-    # PCB sits on top of standoffs: z = floor + standoff_height (in BU)
-    pcb_z = mm(FT + SOH)
+    # Top board (HAT / chosen Pi) sits at floor + standoff + host PCB + header mated gap
+    pcb_z = top_board_z(geom)
 
     print(f"[Gen] Building PCB assembly (model-accurate replica of {raw_spec.get('model','PCB')})...")
 
