@@ -876,54 +876,56 @@ def build_pcb_assembly(spec: dict, geom: dict, z_offset: float, col) -> list:
     # (approximated by slightly lighter top face; keep mesh clean — no extra geo)
     objs.append(pcb)
 
-    # ── 2. Display module ────────────────────────────────────────────────────
-    # Spec provides display_offset_x/y from board corner
-    dx_off = mm(spec.get("display_offset_x_mm", 2.0))
-    dy_off = mm(spec.get("display_offset_y_mm", 2.0))
-    DW     = mm(spec.get("display_width_mm",  23.4))
-    DH     = mm(spec.get("display_height_mm", 23.4))
-    # For portrait displays (height > width), dimensions stay as declared.
-    BEZEL  = mm(1.2)   # bezel frame width around active area
-    MOD_H  = mm(1.6)   # display module thickness (metal shield + glass)
-    SCR_H  = mm(0.8)   # screen glass thickness (sits on top of module body)
+    # Boards without a display (plain Pi) get no display module, ribbon, IC or caps
+    if spec.get("display_width_mm", 0) > 0:
+        # ── 2. Display module ────────────────────────────────────────────────────
+        # Spec provides display_offset_x/y from board corner
+        dx_off = mm(spec.get("display_offset_x_mm", 2.0))
+        dy_off = mm(spec.get("display_offset_y_mm", 2.0))
+        DW     = mm(spec.get("display_width_mm",  23.4))
+        DH     = mm(spec.get("display_height_mm", 23.4))
+        # For portrait displays (height > width), dimensions stay as declared.
+        BEZEL  = mm(1.2)   # bezel frame width around active area
+        MOD_H  = mm(1.6)   # display module thickness (metal shield + glass)
+        SCR_H  = mm(0.8)   # screen glass thickness (sits on top of module body)
 
-    disp_x = dx_off
-    disp_y = dy_off
-    # Module body (silver bezel + PCB flex)
-    mod = _add_box("Disp_Module",
-                   disp_x - BEZEL, disp_y - BEZEL, z_offset + BT,
-                   DW + 2*BEZEL, DH + 2*BEZEL, MOD_H,
-                   m_disp_bezel, col)
-    objs.append(mod)
+        disp_x = dx_off
+        disp_y = dy_off
+        # Module body (silver bezel + PCB flex)
+        mod = _add_box("Disp_Module",
+                       disp_x - BEZEL, disp_y - BEZEL, z_offset + BT,
+                       DW + 2*BEZEL, DH + 2*BEZEL, MOD_H,
+                       m_disp_bezel, col)
+        objs.append(mod)
 
-    # Screen surface (black glass over active area)
-    screen = _add_box("Disp_Screen",
-                      disp_x, disp_y, z_offset + BT + MOD_H - mm(0.1),
-                      DW, DH, SCR_H + mm(0.1),
-                      m_disp_screen, col)
-    objs.append(screen)
+        # Screen surface (black glass over active area)
+        screen = _add_box("Disp_Screen",
+                          disp_x, disp_y, z_offset + BT + MOD_H - mm(0.1),
+                          DW, DH, SCR_H + mm(0.1),
+                          m_disp_screen, col)
+        objs.append(screen)
 
-    # IPS backlight glow layer (very thin, just inside screen)
-    glow = _add_box("Disp_Glow",
-                    disp_x + mm(0.5), disp_y + mm(0.5),
-                    z_offset + BT + MOD_H - mm(0.05),
-                    DW - mm(1.0), DH - mm(1.0), mm(0.15),
-                    m_disp_light, col)
-    objs.append(glow)
+        # IPS backlight glow layer (very thin, just inside screen)
+        glow = _add_box("Disp_Glow",
+                        disp_x + mm(0.5), disp_y + mm(0.5),
+                        z_offset + BT + MOD_H - mm(0.05),
+                        DW - mm(1.0), DH - mm(1.0), mm(0.15),
+                        m_disp_light, col)
+        objs.append(glow)
 
-    # ── 3. Display FPC ribbon cable ──────────────────────────────────────────
-    # Thin flex ribbon exits bottom of display module toward the IC
-    rw  = mm(12.0)   # ribbon width
-    rl  = min(mm(8.0), max(disp_y - BEZEL, 0.0))   # stays on the board (never hangs past the edge)
-    rth = mm(0.3)    # ribbon thickness
-    r_x = disp_x + (DW - rw) / 2
-    r_y = disp_y - BEZEL - rl    # ribbon exits toward board bottom
-    if rl > mm(0.5):
-        ribbon = _add_box("Disp_Ribbon",
-                          r_x, r_y, z_offset + BT,
-                          rw, rl, rth,
-                          m_ribbon, col)
-        objs.append(ribbon)
+        # ── 3. Display FPC ribbon cable ──────────────────────────────────────────
+        # Thin flex ribbon exits bottom of display module toward the IC
+        rw  = mm(12.0)   # ribbon width
+        rl  = min(mm(8.0), max(disp_y - BEZEL, 0.0))   # stays on the board (never hangs past the edge)
+        rth = mm(0.3)    # ribbon thickness
+        r_x = disp_x + (DW - rw) / 2
+        r_y = disp_y - BEZEL - rl    # ribbon exits toward board bottom
+        if rl > mm(0.5):
+            ribbon = _add_box("Disp_Ribbon",
+                              r_x, r_y, z_offset + BT,
+                              rw, rl, rth,
+                              m_ribbon, col)
+            objs.append(ribbon)
 
     # ── 4. 5-way joystick ───────────────────────────────────────────────────
     joy_pos   = spec.get("joystick_center_mm")
@@ -1035,61 +1037,62 @@ def build_pcb_assembly(spec: dict, geom: dict, z_offset: float, col) -> list:
                                   m_gpio_pin, col)
             objs.append(pin)
 
-    # ── 7. Controller IC (ST7789 or equiv) ───────────────────────────────────
-    # Small QFP chip in the free band between the joystick and the display
-    # module (the key cluster sits right of the display, so never place it there).
-    IC_W = mm(5.5)   # QFP body
-    IC_D = mm(5.5)
-    IC_H = mm(1.0)
-    ic_x = disp_x - BEZEL - mm(1.2) - IC_W
-    ic_y = disp_y + DH / 2 - IC_D / 2
-    ic_body = _add_box("IC_Body",
-                       ic_x, ic_y, z_offset + BT,
-                       IC_W, IC_D, IC_H,
-                       m_ic, col)
-    objs.append(ic_body)
+    if spec.get("display_width_mm", 0) > 0:
+        # ── 7. Controller IC (ST7789 or equiv) ───────────────────────────────────
+        # Small QFP chip in the free band between the joystick and the display
+        # module (the key cluster sits right of the display, so never place it there).
+        IC_W = mm(5.5)   # QFP body
+        IC_D = mm(5.5)
+        IC_H = mm(1.0)
+        ic_x = disp_x - BEZEL - mm(1.2) - IC_W
+        ic_y = disp_y + DH / 2 - IC_D / 2
+        ic_body = _add_box("IC_Body",
+                           ic_x, ic_y, z_offset + BT,
+                           IC_W, IC_D, IC_H,
+                           m_ic, col)
+        objs.append(ic_body)
 
-    # IC lead frame (thin silver rectangle around 3 exposed sides)
-    for side_i, (lx, ly, lw, ld) in enumerate([
-        (ic_x - mm(0.6), ic_y, mm(0.6), IC_D),                 # left leads
-        (ic_x + IC_W,    ic_y, mm(0.6), IC_D),                 # right leads
-        (ic_x, ic_y - mm(0.6), IC_W, mm(0.6)),                 # front leads
-        (ic_x, ic_y + IC_D,    IC_W, mm(0.6)),                 # back leads
-    ]):
-        lead = _add_box(f"IC_Lead_{side_i}",
-                        lx, ly, z_offset + BT + mm(0.1),
-                        lw, ld, mm(0.4),
-                        m_ic_lead, col)
-        objs.append(lead)
+        # IC lead frame (thin silver rectangle around 3 exposed sides)
+        for side_i, (lx, ly, lw, ld) in enumerate([
+            (ic_x - mm(0.6), ic_y, mm(0.6), IC_D),                 # left leads
+            (ic_x + IC_W,    ic_y, mm(0.6), IC_D),                 # right leads
+            (ic_x, ic_y - mm(0.6), IC_W, mm(0.6)),                 # front leads
+            (ic_x, ic_y + IC_D,    IC_W, mm(0.6)),                 # back leads
+        ]):
+            lead = _add_box(f"IC_Lead_{side_i}",
+                            lx, ly, z_offset + BT + mm(0.1),
+                            lw, ld, mm(0.4),
+                            m_ic_lead, col)
+            objs.append(lead)
 
-    # Dot marker on pin-1 corner
-    dot = _add_cylinder("IC_Pin1_Dot",
-                         ic_x + mm(0.6), ic_y + mm(0.6),
-                         z_offset + BT + IC_H,
-                         mm(0.4), mm(0.1),
-                         m_silk, col)
-    objs.append(dot)
+        # Dot marker on pin-1 corner
+        dot = _add_cylinder("IC_Pin1_Dot",
+                             ic_x + mm(0.6), ic_y + mm(0.6),
+                             z_offset + BT + IC_H,
+                             mm(0.4), mm(0.1),
+                             m_silk, col)
+        objs.append(dot)
 
-    # ── 8. Decoupling capacitors (4 × 0402 near display) ────────────────────
-    cap_positions = [
-        (ic_x + mm(0.5),  ic_y + IC_D + mm(1.5)),
-        (ic_x + mm(2.5),  ic_y + IC_D + mm(1.5)),
-        (ic_x + mm(0.5),  ic_y - mm(2.0)),
-        (ic_x + mm(2.5),  ic_y - mm(2.0)),
-    ]
-    for ci, (cx, cy) in enumerate(cap_positions):
-        cap_obj = _add_box(f"Cap_{ci}",
-                           cx, cy, z_offset + BT,
-                           mm(1.0), mm(0.5), mm(0.5),
-                           m_cap_body, col)
-        objs.append(cap_obj)
-        # End terminations (copper pads)
-        for end_x in [cx - mm(0.1), cx + mm(1.0)]:
-            term = _add_box(f"Cap_{ci}_Term_{end_x:.3f}",
-                            end_x, cy, z_offset + BT,
-                            mm(0.15), mm(0.5), mm(0.5),
-                            m_copper, col)
-            objs.append(term)
+        # ── 8. Decoupling capacitors (4 × 0402 near display) ────────────────────
+        cap_positions = [
+            (ic_x + mm(0.5),  ic_y + IC_D + mm(1.5)),
+            (ic_x + mm(2.5),  ic_y + IC_D + mm(1.5)),
+            (ic_x + mm(0.5),  ic_y - mm(2.0)),
+            (ic_x + mm(2.5),  ic_y - mm(2.0)),
+        ]
+        for ci, (cx, cy) in enumerate(cap_positions):
+            cap_obj = _add_box(f"Cap_{ci}",
+                               cx, cy, z_offset + BT,
+                               mm(1.0), mm(0.5), mm(0.5),
+                               m_cap_body, col)
+            objs.append(cap_obj)
+            # End terminations (copper pads)
+            for end_x in [cx - mm(0.1), cx + mm(1.0)]:
+                term = _add_box(f"Cap_{ci}_Term_{end_x:.3f}",
+                                end_x, cy, z_offset + BT,
+                                mm(0.15), mm(0.5), mm(0.5),
+                                m_copper, col)
+                objs.append(term)
 
     # ── 9. Mounting holes ────────────────────────────────────────────────────
     hole_r = mm(spec.get("mounting_hole_diameter_mm", 2.9) / 2)
