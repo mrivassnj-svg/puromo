@@ -20,7 +20,7 @@ Endpoints:
 
 import os
 import sys
-import json
+import json, re
 import shutil
 import subprocess
 import tempfile
@@ -67,6 +67,19 @@ app = FastAPI(
 
 OUTPUT_DIR  = Path("output")
 OUTPUT_DIR.mkdir(exist_ok=True)
+
+def safe_output_path(raw: str) -> Path:
+    """Resolve a user-supplied path and require it inside OUTPUT_DIR."""
+    base = OUTPUT_DIR.resolve()
+    cand = (base / Path(raw).name).resolve() if not str(raw).startswith("output/") else (Path.cwd() / raw).resolve()
+    if base not in cand.parents and cand != base:
+        raise HTTPException(status_code=400, detail="Path outside output directory refused")
+    return cand
+
+def safe_slug(name: str) -> str:
+    slug = re.sub(r"[^a-z0-9_]+","_",str(name).lower()).strip("_")
+    return slug or "handheld"
+
 
 SAVED_BUILDS_DIR = Path("data/saved_builds")
 SAVED_BUILDS_DIR.mkdir(parents=True, exist_ok=True)
@@ -262,7 +275,7 @@ async def generate_3d(req: Generate3DRequest, bg: BackgroundTasks):
     If Blender is not installed, returns status="skipped" instead of
     queueing a job that cannot run.
     """
-    model_slug = req.spec.get("model", "handheld").replace(" ", "_").lower()
+    model_slug = safe_slug(req.spec.get("model", "handheld"))
     spec_path  = OUTPUT_DIR / f"{model_slug}_spec.json"
     geom_path  = OUTPUT_DIR / f"{model_slug}_geometry.json"
 
@@ -691,6 +704,8 @@ def slicer_profile(printer_key: str):
     printer = PRINTER_CATALOGUE.get(printer_key)
     if not printer:
         raise HTTPException(status_code=404, detail="Printer not found")
+    if "flashforge" not in printer_key.lower():
+        raise HTTPException(status_code=404, detail="No verified slicer profile for this printer yet")
     return {"printer": printer["model"], "profile": FLASHFORGE_5M_PROFILE}
 
 
@@ -711,7 +726,7 @@ def upload_to_printer(req: PrintStartRequest):
     try:
         client = PrinterClient(req.printer_key, req.host,
                                api_key=req.api_key, port=req.port)
-        result = client.upload_file(req.file_path)
+        result = client.upload_file(str(safe_output_path(req.file_path)))
         return {"status": "ok", "result": result}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
