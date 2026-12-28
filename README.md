@@ -64,7 +64,9 @@ puromo/
 │   └── firmware_generator.py   Generates 14 Python files + README_FIRMWARE.md (+ firmware_manifest.json)
 │
 ├── report/
-│   └── pdf_report.py           PDFReportGenerator — cover + TOC + 10 numbered sections
+│   ├── theme.py                palette + fonts for the build guide
+│   ├── report_figures.py       board top view, stack-up and 40-pin header diagrams
+│   └── pdf_report.py           PDFReportGenerator — Pi-hack build guide: cover + 10 sections, renders + diagrams
 │
 ├── printer/
 │   └── printer_server.py       PrintPackager + PrinterClient (FlashForge/OctoPrint/Moonraker…)

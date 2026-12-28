@@ -1,287 +1,292 @@
 """
 pdf_report.py
 -------------
-Generates a complete professional PDF design report for a handheld device build.
+Build guide (PDF) for a handheld Raspberry Pi device, in a "Pi hack build" look:
+workshop-paper pages, PCB-green bands, raspberry accents, real renders and
+dimensioned diagrams drawn from the design data.
 
 Sections:
-  1. Cover page — device name, model, branding
-  2. Computational Architecture — board, display, MCU, interface
-  3. Physical Design — shell dimensions, materials, weight estimate
-  4. Display Mathematics — PPI, pixel pitch, cutout formulae
-  5. Pinout Reference — full 40-pin header map per module
-  6. Wiring Diagram — rendered SVG-to-PDF wire diagram
-  7. Component Clearances & Tolerances
-  8. Firmware Architecture — boot sequence, driver order, scheduler
-  9. Assembly Guide — step-by-step with hardware BOM
-  10. 3D Print Settings — per-entity print parameters
-  11. Safety Checklist
-  12. Notes / Signature block
+  1. Meet your board        - dimensioned top view, spec table, shopping list
+  2. Physical design        - exploded stack diagram, shell geometry
+  3. Display mathematics    - PPI, pixel pitch, lid cutout
+  4. Pinout reference       - 40-pin header map with this design's signals
+  5. Wiring & wire colours  - colour code, wiring rules
+  6. Firmware               - SPI enable commands, boot sequence, scheduler
+  7. Assembly guide         - BOM, filament, numbered steps
+  8. 3D print settings
+  9. Safety checklist
+ 10. Notes & sign-off
+
+`images` (optional) maps "hero" / "closed" / "exploded" to PNG renders made by
+blender_gen/blender_report_images.py; without them the vector diagrams are used.
 """
 
-import io
-import math
-import json
 import os
 from datetime import datetime
-from pathlib import Path
 from typing import Optional
+from xml.sax.saxutils import escape
 
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import mm
-from reportlab.lib.colors import (
-    HexColor, black, white, Color
-)
-from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-from reportlab.lib.enums import TA_LEFT, TA_CENTER, TA_RIGHT
+from reportlab.lib.colors import HexColor, Color
+from reportlab.lib.styles import ParagraphStyle
+from reportlab.lib.enums import TA_LEFT, TA_CENTER
+from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.platypus import (
     SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle,
-    PageBreak, KeepTogether, HRFlowable, Image
+    KeepTogether, CondPageBreak, Image,
 )
 from reportlab.platypus.flowables import Flowable
-from reportlab.pdfgen import canvas as pdf_canvas
 
-# ── Colour palette ────────────────────────────────────────────────
-C_BG        = HexColor("#0d0f14")
-C_SURFACE   = HexColor("#151821")
-C_CARD      = HexColor("#1c2030")
-C_ACCENT    = HexColor("#4f8ef7")
-C_ACCENT2   = HexColor("#7c5cd8")
-C_GREEN     = HexColor("#22c55e")
-C_RED       = HexColor("#ef4444")
-C_YELLOW    = HexColor("#f59e0b")
-C_TEXT      = HexColor("#e2e8f0")
-C_MUTED     = HexColor("#8892a4")
-C_BORDER    = HexColor("#2a2f42")
-C_WHITE     = white
-C_BLACK     = black
-C_WIRE = {
-    "3V3":  HexColor("#FF0000"),
-    "GND":  HexColor("#111111"),
-    "MOSI": HexColor("#0000FF"),
-    "MISO": HexColor("#00AAFF"),
-    "SCLK": HexColor("#CCCC00"),
-    "CS":   HexColor("#FF00FF"),
-    "DC":   HexColor("#FF8800"),
-    "RST":  HexColor("#FF4444"),
-    "BL":   HexColor("#88DD00"),
-    "GPIO": HexColor("#888888"),
-    "SDA":  HexColor("#0000FF"),
-    "SCL":  HexColor("#CCCC00"),
-    "TX":   HexColor("#00AA00"),
-    "RX":   HexColor("#FFFFFF"),
-    "5V":   HexColor("#FF6600"),
-}
+from report import theme as T
+from report.report_figures import BoardDrawing, StackDiagram, PinoutDiagram
 
 PAGE_W, PAGE_H = A4
 MARGIN = 18 * mm
 INNER_W = PAGE_W - 2 * MARGIN
 
+
+def esc(text):
+    """Escape data-derived text for use inside a Paragraph."""
+    return escape(T.clean(text))
+
+
 def _styles():
-    s = getSampleStyleSheet()
     return {
-        "cover_title": ParagraphStyle("cover_title",
-            fontName="Helvetica-Bold", fontSize=28, textColor=C_WHITE,
-            spaceAfter=4*mm, alignment=TA_CENTER),
-        "cover_sub":   ParagraphStyle("cover_sub",
-            fontName="Helvetica", fontSize=13, textColor=C_MUTED,
-            spaceAfter=2*mm, alignment=TA_CENTER),
-        "cover_badge": ParagraphStyle("cover_badge",
-            fontName="Helvetica-Bold", fontSize=10, textColor=C_ACCENT,
-            spaceAfter=1*mm, alignment=TA_CENTER),
-        "h1": ParagraphStyle("h1",
-            fontName="Helvetica-Bold", fontSize=16, textColor=C_ACCENT,
-            spaceBefore=6*mm, spaceAfter=3*mm),
-        "h2": ParagraphStyle("h2",
-            fontName="Helvetica-Bold", fontSize=12, textColor=C_WHITE,
-            spaceBefore=4*mm, spaceAfter=2*mm),
-        "h3": ParagraphStyle("h3",
-            fontName="Helvetica-Bold", fontSize=10, textColor=C_MUTED,
-            spaceBefore=2*mm, spaceAfter=1*mm),
-        "body": ParagraphStyle("body",
-            fontName="Helvetica", fontSize=9, textColor=C_TEXT,
-            spaceAfter=2*mm, leading=14),
-        "mono": ParagraphStyle("mono",
-            fontName="Courier", fontSize=8, textColor=C_ACCENT,
-            spaceAfter=1*mm, leading=12),
-        "mono_sm": ParagraphStyle("mono_sm",
-            fontName="Courier", fontSize=7, textColor=HexColor("#9fb3cc"),
-            spaceAfter=0.5*mm, leading=11),
-        "note":  ParagraphStyle("note",
-            fontName="Helvetica-Oblique", fontSize=8, textColor=C_MUTED,
-            spaceAfter=1*mm, leading=12),
-        "warn":  ParagraphStyle("warn",
-            fontName="Helvetica-Bold", fontSize=8, textColor=C_RED,
-            spaceAfter=1*mm),
-        "safe":  ParagraphStyle("safe",
-            fontName="Helvetica-Bold", fontSize=8, textColor=C_GREEN,
-            spaceAfter=1*mm),
-        "toc":   ParagraphStyle("toc",
-            fontName="Helvetica", fontSize=9, textColor=C_TEXT,
-            spaceAfter=1*mm, leading=14),
+        "kicker": ParagraphStyle("kicker", fontName=T.BOLD, fontSize=8.5, leading=11,
+                                 textColor=T.GOLD, spaceAfter=3 * mm),
+        "cover_title": ParagraphStyle("cover_title", fontName=T.BOLD, fontSize=30, leading=35,
+                                      textColor=T.WHITE, spaceAfter=2 * mm),
+        "cover_sub": ParagraphStyle("cover_sub", fontName=T.SANS, fontSize=13, leading=17,
+                                    textColor=T.PCB_LT, spaceAfter=4 * mm),
+        "h2": ParagraphStyle("h2", fontName=T.BOLD, fontSize=11.5, leading=15, textColor=T.PCB,
+                             spaceBefore=5 * mm, spaceAfter=2 * mm),
+        "h3": ParagraphStyle("h3", fontName=T.BOLD, fontSize=9.5, leading=13, textColor=T.INK,
+                             spaceBefore=2 * mm, spaceAfter=0.5 * mm, keepWithNext=1),
+        "body": ParagraphStyle("body", fontName=T.SANS, fontSize=9, leading=13.5,
+                               textColor=T.INK, spaceAfter=2 * mm),
+        "note": ParagraphStyle("note", fontName=T.ITALIC, fontSize=8, leading=11.5,
+                               textColor=T.MUTED, spaceAfter=1 * mm),
+        "caption": ParagraphStyle("caption", fontName=T.ITALIC, fontSize=7.5, leading=10.5,
+                                  textColor=T.MUTED, alignment=TA_CENTER, spaceBefore=1 * mm,
+                                  spaceAfter=3 * mm),
+        "cell": ParagraphStyle("cell", fontName=T.SANS, fontSize=8, leading=10.5, textColor=T.INK),
+        "cell_b": ParagraphStyle("cell_b", fontName=T.BOLD, fontSize=8, leading=10.5, textColor=T.INK),
+        "th": ParagraphStyle("th", fontName=T.BOLD, fontSize=8, leading=10.5, textColor=T.WHITE),
+        "mono": ParagraphStyle("mono", fontName=T.MONO, fontSize=7.5, leading=10.5, textColor=T.INK),
+        "callout": ParagraphStyle("callout", fontName=T.SANS, fontSize=8.5, leading=12.5, textColor=T.INK),
+        "callout_t": ParagraphStyle("callout_t", fontName=T.BOLD, fontSize=8, leading=11, spaceAfter=1 * mm),
+        "step_t": ParagraphStyle("step_t", fontName=T.BOLD, fontSize=10, leading=13, textColor=T.PCB),
+        "step": ParagraphStyle("step", fontName=T.SANS, fontSize=8.8, leading=13, textColor=T.INK),
     }
 
-# ── Dark table style ──────────────────────────────────────────────
-def dark_table_style(header=True):
-    cmds = [
-        ("BACKGROUND",  (0,0), (-1, 0 if header else -1), C_CARD),
-        ("TEXTCOLOR",   (0,0), (-1,-1), C_TEXT),
-        ("FONTNAME",    (0,0), (-1,-1), "Helvetica"),
-        ("FONTSIZE",    (0,0), (-1,-1), 8),
-        ("GRID",        (0,0), (-1,-1), 0.4, C_BORDER),
-        ("ROWBACKGROUNDS",(0,1),(-1,-1),[C_SURFACE, C_CARD]),
-        ("LEFTPADDING",  (0,0),(-1,-1), 4),
-        ("RIGHTPADDING", (0,0),(-1,-1), 4),
-        ("TOPPADDING",   (0,0),(-1,-1), 3),
-        ("BOTTOMPADDING",(0,0),(-1,-1), 3),
-        ("VALIGN",       (0,0),(-1,-1), "MIDDLE"),
-    ]
-    if header:
-        cmds += [
-            ("BACKGROUND", (0,0), (-1,0), C_BG),
-            ("TEXTCOLOR",  (0,0), (-1,0), C_ACCENT),
-            ("FONTNAME",   (0,0), (-1,0), "Helvetica-Bold"),
-            ("FONTSIZE",   (0,0), (-1,0), 8),
-        ]
-    return TableStyle(cmds)
-
-def accent_bar(c_obj, x, y, w, h=1.5*mm, colour=C_ACCENT):
-    """Draw a coloured accent bar on the canvas."""
-    c_obj.setFillColor(colour)
-    c_obj.rect(x, y, w, h, fill=1, stroke=0)
-
 
 # ═══════════════════════════════════════════════════════════════
-#  Page template callbacks
+#  Page furniture
 # ═══════════════════════════════════════════════════════════════
-def _page_header_footer(canvas, doc):
+def _vias(c, x0, x1, y, step, r):
+    c.setFillColor(T.COPPER)
+    x = x0
+    while x < x1:
+        c.circle(x, y, r, fill=1, stroke=0)
+        x += step
+
+
+def _page_decor(canvas, doc):
+    """Body pages: paper, PCB-green header band with copper rule and vias, page chip."""
     canvas.saveState()
-    # Dark background
-    canvas.setFillColor(C_BG)
+    canvas.setFillColor(T.PAPER)
     canvas.rect(0, 0, PAGE_W, PAGE_H, fill=1, stroke=0)
-    # Top accent bar
-    canvas.setFillColor(C_ACCENT)
-    canvas.rect(0, PAGE_H - 4*mm, PAGE_W, 4*mm, fill=1, stroke=0)
-    # Footer bar
-    canvas.setFillColor(C_SURFACE)
-    canvas.rect(0, 0, PAGE_W, 10*mm, fill=1, stroke=0)
-    canvas.setFillColor(C_BORDER)
-    canvas.rect(0, 10*mm, PAGE_W, 0.3*mm, fill=1, stroke=0)
-    # Footer text
-    canvas.setFillColor(C_MUTED)
-    canvas.setFont("Helvetica", 7)
+    canvas.setFillColor(T.PCB)
+    canvas.rect(0, PAGE_H - 9 * mm, PAGE_W, 9 * mm, fill=1, stroke=0)
+    canvas.setFillColor(T.COPPER)
+    canvas.rect(0, PAGE_H - 10 * mm, PAGE_W, 1 * mm, fill=1, stroke=0)
+    _vias(canvas, MARGIN, PAGE_W - MARGIN + 1, PAGE_H - 4.5 * mm, 9 * mm, 0.55 * mm)
+    canvas.setFillColor(T.PCB)
+    canvas.rect(MARGIN - 1 * mm, PAGE_H - 7.2 * mm, 62 * mm, 5.4 * mm, fill=1, stroke=0)
+    canvas.setFillColor(T.WHITE)
+    canvas.setFont(T.BOLD, 7.5)
+    canvas.drawString(MARGIN, PAGE_H - 5.8 * mm, "PUROMO  /  RASPBERRY PI BUILD GUIDE")
     model = getattr(doc, "_model_name", "Handheld Device")
-    canvas.drawString(MARGIN, 3.5*mm, f"Handheld 3D Shell Builder  |  {model}")
-    canvas.drawRightString(PAGE_W - MARGIN, 3.5*mm,
-        f"Page {doc.page}  |  Generated {datetime.now().strftime('%Y-%m-%d %H:%M')}")
+    canvas.setFillColor(T.PCB)
+    w = stringWidth(model, T.BOLD, 7.5) + 4 * mm
+    canvas.rect(PAGE_W - MARGIN - w + 1 * mm, PAGE_H - 7.2 * mm, w, 5.4 * mm, fill=1, stroke=0)
+    canvas.setFillColor(T.PCB_LT)
+    canvas.drawRightString(PAGE_W - MARGIN, PAGE_H - 5.8 * mm, model)
+    # footer
+    canvas.setStrokeColor(T.RULE)
+    canvas.setLineWidth(0.5)
+    canvas.line(MARGIN, 12 * mm, PAGE_W - MARGIN, 12 * mm)
+    canvas.setFillColor(T.MUTED)
+    canvas.setFont(T.SANS, 7)
+    canvas.drawString(MARGIN, 7.5 * mm,
+                      f"Generated {datetime.now().strftime('%Y-%m-%d %H:%M')} by Puromo "
+                      "(github.com/mrivassnj-svg/puromo)")
+    cx, cy = PAGE_W - MARGIN - 3.5 * mm, 8.6 * mm
+    canvas.setFillColor(T.BERRY)
+    canvas.circle(cx, cy, 3.6 * mm, fill=1, stroke=0)
+    canvas.setFillColor(T.WHITE)
+    canvas.setFont(T.BOLD, 8)
+    canvas.drawCentredString(cx, cy - 2.8, str(doc.page))
     canvas.restoreState()
 
-def _cover_page(canvas, doc):
+
+def _traces(c, x0, y0, w, h):
+    """A bundle of 45-degree PCB traces ending in copper pads, like an SPI bus."""
+    c.setStrokeColor(HexColor("#1c8a57"))
+    c.setLineWidth(1.1)
+    n = 8
+    for i in range(n):
+        y = y0 + h * 0.10 + i * 2.6 * mm
+        xb = x0 + w * (0.46 + 0.035 * i)
+        dy = 5 * mm + (n - i) * 1.6 * mm
+        p = c.beginPath()
+        p.moveTo(x0, y)
+        p.lineTo(xb, y)
+        p.lineTo(xb + dy, y + dy)
+        xe = x0 + w - 12 * mm - (n - i) * 1.2 * mm
+        p.lineTo(xe, y + dy)
+        c.drawPath(p, fill=0, stroke=1)
+        c.setFillColor(T.COPPER)
+        c.circle(xe, y + dy, 1.5 * mm, fill=1, stroke=0)
+        c.setFillColor(T.PCB)
+        c.circle(xe, y + dy, 0.6 * mm, fill=1, stroke=0)
+        c.setFillColor(T.COPPER)
+        c.circle(x0 + 3 * mm, y, 1.2 * mm, fill=1, stroke=0)
+        c.setFillColor(T.PCB)
+        c.circle(x0 + 3 * mm, y, 0.5 * mm, fill=1, stroke=0)
+
+
+BAND_H = 108 * mm
+
+
+def _cover_decor(canvas, doc):
     canvas.saveState()
-    # Full dark background
-    canvas.setFillColor(C_BG)
+    canvas.setFillColor(T.PAPER)
     canvas.rect(0, 0, PAGE_W, PAGE_H, fill=1, stroke=0)
-    # Gradient-like top block
-    canvas.setFillColor(C_SURFACE)
-    canvas.rect(0, PAGE_H*0.55, PAGE_W, PAGE_H*0.45, fill=1, stroke=0)
-    # Accent bar
-    canvas.setFillColor(C_ACCENT)
-    canvas.rect(0, PAGE_H*0.55 - 3*mm, PAGE_W, 3*mm, fill=1, stroke=0)
-    # Accent2 bar
-    canvas.setFillColor(C_ACCENT2)
-    canvas.rect(0, PAGE_H*0.55 - 6*mm, PAGE_W, 3*mm, fill=1, stroke=0)
-    # Footer
-    canvas.setFillColor(C_SURFACE)
-    canvas.rect(0, 0, PAGE_W, 15*mm, fill=1, stroke=0)
-    canvas.setFillColor(C_MUTED)
-    canvas.setFont("Helvetica", 7)
-    canvas.drawString(MARGIN, 5*mm,
-        f"Generated by Handheld 3D Shell Builder  |  {datetime.now().strftime('%Y-%m-%d %H:%M')}")
-    canvas.drawRightString(PAGE_W - MARGIN, 5*mm, "CONFIDENTIAL — Design Document")
+    canvas.setFillColor(T.PCB)
+    canvas.rect(0, PAGE_H - BAND_H, PAGE_W, BAND_H, fill=1, stroke=0)
+    _traces(canvas, 0, PAGE_H - BAND_H, PAGE_W, BAND_H)
+    canvas.setFillColor(T.COPPER)
+    canvas.rect(0, PAGE_H - BAND_H - 1.6 * mm, PAGE_W, 1.6 * mm, fill=1, stroke=0)
+    _vias(canvas, 6 * mm, PAGE_W, PAGE_H - BAND_H - 4.2 * mm, 12 * mm, 0.6 * mm)
+    # footer
+    canvas.setFillColor(T.MUTED)
+    canvas.setFont(T.SANS, 7)
+    canvas.drawString(MARGIN, 8 * mm,
+                      f"Generated {datetime.now().strftime('%Y-%m-%d %H:%M')} by Puromo "
+                      "(github.com/mrivassnj-svg/puromo)")
+    canvas.setFillColor(T.BERRY)
+    canvas.circle(PAGE_W - MARGIN - 3 * mm, 9 * mm, 3 * mm, fill=1, stroke=0)
     canvas.restoreState()
 
 
 # ═══════════════════════════════════════════════════════════════
-#  Wire colour swatch flowable
+#  Flowables
 # ═══════════════════════════════════════════════════════════════
-class WireSwatch(Flowable):
-    def __init__(self, role, colour_hex, label, width=60*mm, height=5*mm):
+class SectionHead(Flowable):
+    """Numbered section title: raspberry chip, big heading, copper rule."""
+
+    def __init__(self, num, title, width=INNER_W):
         super().__init__()
-        self.role = role
-        self.colour = HexColor(colour_hex) if isinstance(colour_hex, str) else colour_hex
-        self.label = label
-        self.width = width
-        self.height = height
+        self.num, self.title, self.width, self.height = num, title, width, 14 * mm
+        self.keepWithNext = 1
 
-    def draw(self):
-        self.canv.setFillColor(self.colour)
-        self.canv.rect(0, 1*mm, 8*mm, 3*mm, fill=1, stroke=0)
-        self.canv.setFillColor(C_TEXT)
-        self.canv.setFont("Helvetica-Bold", 7)
-        self.canv.drawString(10*mm, 1.8*mm, f"{self.role}")
-        self.canv.setFillColor(C_MUTED)
-        self.canv.setFont("Helvetica", 7)
-        self.canv.drawString(26*mm, 1.8*mm, self.label)
-
-
-# ═══════════════════════════════════════════════════════════════
-#  GPIO pin diagram flowable
-# ═══════════════════════════════════════════════════════════════
-class GPIODiagram(Flowable):
-    """Renders the 40-pin RPi header as a visual 2×20 grid."""
-    PIN_W = 7*mm
-    PIN_H = 5*mm
-    COLS  = 20
-    ROWS  = 2
-
-    def __init__(self, gpio_map, claimed_map, width=INNER_W):
-        super().__init__()
-        self.gpio_map   = gpio_map    # list of pin dicts
-        self.claimed    = claimed_map # gpio_key → {module, role, colour}
-        self.width      = width
-        self.height     = self.ROWS * self.PIN_H + 20*mm
-        self._pin_w     = min(self.PIN_W, (width - 10*mm) / self.COLS)
+    def wrap(self, aw, ah):
+        return self.width, self.height
 
     def draw(self):
         c = self.canv
-        # Header label
-        c.setFillColor(C_MUTED)
-        c.setFont("Helvetica-Bold", 7)
-        c.drawString(0, self.height - 5*mm, "RPi 40-Pin GPIO Header (Physical Pin Layout)")
-        c.setFont("Helvetica", 6)
-        c.drawString(0, self.height - 9*mm,
-            "■ Claimed  □ Free  Numbers = Physical pin")
+        c.setFillColor(T.BERRY)
+        c.roundRect(0, 3.2 * mm, 9 * mm, 8 * mm, 1.6 * mm, fill=1, stroke=0)
+        c.setFillColor(T.WHITE)
+        c.setFont(T.BOLD, 10 if len(str(self.num)) < 2 else 8.5)
+        c.drawCentredString(4.5 * mm, 5.5 * mm, str(self.num))
+        c.setFillColor(T.INK)
+        c.setFont(T.BOLD, 16)
+        c.drawString(12 * mm, 5.2 * mm, T.clean(self.title))
+        c.setStrokeColor(T.COPPER)
+        c.setLineWidth(1.2)
+        c.line(0, 1.2 * mm, self.width, 1.2 * mm)
+        c.setFillColor(T.COPPER)
+        c.circle(self.width, 1.2 * mm, 1.1 * mm, fill=1, stroke=0)
 
-        for i, pin in enumerate(self.gpio_map[:40]):
-            col = i % self.COLS
-            row = i // self.COLS
-            x = col * self._pin_w
-            y = (1 - row) * self.PIN_H + 2*mm
 
-            claimed_by = pin.get("claimed_by")
-            if claimed_by:
-                try:
-                    fill = HexColor(claimed_by["colour"])
-                except Exception:
-                    fill = C_ACCENT
-                txt_col = C_WHITE
-            else:
-                fill = C_CARD
-                txt_col = C_MUTED
+class Chip(Flowable):
+    """Round numbered badge for assembly steps."""
 
-            c.setFillColor(fill)
-            c.setStrokeColor(C_BORDER)
-            c.rect(x+0.5, y+0.5, self._pin_w-1, self.PIN_H-1,
-                   fill=1, stroke=1)
-            c.setFillColor(txt_col)
-            c.setFont("Helvetica-Bold", 5.5)
-            c.drawCentredString(x + self._pin_w/2,
-                                y + self.PIN_H*0.55,
-                                str(pin["phys"]))
-            c.setFont("Helvetica", 4.5)
-            name_short = pin["name"].replace("GPIO","G").replace(" ","")[:7]
-            c.drawCentredString(x + self._pin_w/2,
-                                y + self.PIN_H*0.2,
-                                name_short)
+    def __init__(self, n, d=8 * mm, fill=None):
+        super().__init__()
+        self.n, self.d, self.fill = n, d, fill or T.BERRY
+        self.width = self.height = d
+
+    def wrap(self, aw, ah):
+        return self.d, self.d
+
+    def draw(self):
+        c = self.canv
+        c.setFillColor(self.fill)
+        c.circle(self.d / 2, self.d / 2, self.d / 2, fill=1, stroke=0)
+        c.setFillColor(T.WHITE)
+        c.setFont(T.BOLD, 9)
+        c.drawCentredString(self.d / 2, self.d / 2 - 3.2, str(self.n))
+
+
+class CheckBox(Flowable):
+    def __init__(self, critical=False, d=3.6 * mm):
+        super().__init__()
+        self.critical, self.d = critical, d
+        self.width = self.height = d
+
+    def wrap(self, aw, ah):
+        return self.d, self.d
+
+    def draw(self):
+        c = self.canv
+        c.setStrokeColor(T.BERRY if self.critical else T.PCB)
+        c.setLineWidth(1.1)
+        c.setFillColor(T.WHITE)
+        c.roundRect(0, 0, self.d, self.d, 0.6 * mm, fill=1, stroke=1)
+
+
+class Terminal(Flowable):
+    """Dark terminal window with a prompt per command; `# ...` is drawn as a muted comment."""
+
+    LINE = 4.6 * mm
+
+    def __init__(self, lines, width=INNER_W):
+        super().__init__()
+        self.lines, self.width = lines, width
+        self.height = 6.5 * mm + len(lines) * self.LINE + 2.5 * mm
+
+    def wrap(self, aw, ah):
+        return self.width, self.height
+
+    def draw(self):
+        c = self.canv
+        c.setFillColor(T.TERM_BG)
+        c.roundRect(0, 0, self.width, self.height, 2 * mm, fill=1, stroke=0)
+        for i, col in enumerate(("#ff5f56", "#ffbd2e", "#27c93f")):
+            c.setFillColor(HexColor(col))
+            c.circle(4 * mm + i * 4.4 * mm, self.height - 3.6 * mm, 1.2 * mm, fill=1, stroke=0)
+        y = self.height - 6.5 * mm - self.LINE * 0.75
+        for ln in self.lines:
+            cmd, _, com = T.clean(ln).partition("#")
+            x = 5 * mm
+            com_x = 78 * mm
+            if cmd.strip():
+                c.setFillColor(T.PIGREEN)
+                c.setFont(T.MONO + "-Bold", 8.5)
+                c.drawString(x, y, "$")
+                c.setFillColor(T.TERM_FG)
+                c.setFont(T.MONO, 8.5)
+                c.drawString(x + 4 * mm, y, cmd.strip())
+                x = max(com_x, x + 4 * mm + stringWidth(cmd.strip(), T.MONO, 8.5) + 3 * mm)
+            if com.strip():
+                c.setFillColor(HexColor("#6f8f7c"))
+                c.setFont(T.MONO, 8)
+                c.drawString(x, y, "# " + com.strip())
+            y -= self.LINE
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -296,26 +301,129 @@ class PDFReportGenerator:
                  pinout: dict,
                  firmware_arch: dict,
                  assembly_specs: dict,
-                 output_path: str):
-        self.device_name    = device_name
-        self.spec           = spec
-        self.geom           = geom
-        self.pinout         = pinout
-        self.fw             = firmware_arch
-        self.asm            = assembly_specs
-        self.output_path    = output_path
-        self.st             = _styles()
+                 output_path: str,
+                 images: Optional[dict] = None):
+        self.device_name = device_name
+        self.spec = spec
+        self.geom = geom
+        self.pinout = pinout
+        self.fw = firmware_arch
+        self.asm = assembly_specs
+        self.output_path = output_path
+        self.images = {k: v for k, v in (images or {}).items() if v and os.path.isfile(v)}
+        self.st = _styles()
+        self.has_socket = bool(spec.get("gpio_cols", 20))
 
+    # ── small helpers ────────────────────────────────────────────
+    def _h2(self, text):
+        """Sub-heading that never sits alone at the bottom of a page (the table after it may still split)."""
+        return [CondPageBreak(45 * mm), Paragraph(esc(text), self.st["h2"])]
+
+    def _p(self, text, style="cell"):
+        return Paragraph(esc(text), self.st[style])
+
+    def _table(self, rows, widths, bold_first_col=False, fills=None, align_center_cols=()):
+        """Header-first table; every cell is a wrapping Paragraph (nothing is truncated)."""
+        st = self.st
+        data = []
+        for r, row in enumerate(rows):
+            out = []
+            for ci, v in enumerate(row):
+                if isinstance(v, Flowable):
+                    out.append(v)
+                elif r == 0:
+                    out.append(self._p(v, "th"))
+                else:
+                    out.append(self._p(v, "cell_b" if bold_first_col and ci == 0 else "cell"))
+            data.append(out)
+        t = Table(data, colWidths=widths, repeatRows=1)
+        cmds = [
+            ("BACKGROUND", (0, 0), (-1, 0), T.PCB),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [T.PAPER, T.TINT]),
+            ("LINEBELOW", (0, 0), (-1, -1), 0.4, T.RULE),
+            ("BOX", (0, 0), (-1, -1), 0.6, T.RULE),
+            ("LEFTPADDING", (0, 0), (-1, -1), 5),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+            ("TOPPADDING", (0, 0), (-1, -1), 3.5),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 3.5),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ]
+        for ci in align_center_cols:
+            cmds.append(("ALIGN", (ci, 0), (ci, -1), "CENTER"))
+        for (col, row), colour in (fills or {}).items():
+            cmds.append(("BACKGROUND", (col, row), (col, row), colour))
+        t.setStyle(TableStyle(cmds))
+        return t
+
+    def _callout(self, kind, title, lines):
+        accent, tint = {
+            "heads": (T.BERRY, T.BERRY_LT),
+            "need": (T.PIGREEN, T.PCB_LT),
+            "tip": (T.COPPER, HexColor("#f7ede2")),
+        }[kind]
+        st = self.st
+        title_style = ParagraphStyle("ct", parent=st["callout_t"], textColor=accent)
+        body = [Paragraph(T.clean(title).upper(), title_style)]
+        body += [Paragraph(l, st["callout"]) for l in lines]
+        t = Table([["", body]], colWidths=[2.4 * mm, INNER_W - 2.4 * mm])
+        t.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (0, 0), accent),
+            ("BACKGROUND", (1, 0), (1, 0), tint),
+            ("LEFTPADDING", (1, 0), (1, 0), 9),
+            ("RIGHTPADDING", (1, 0), (1, 0), 9),
+            ("TOPPADDING", (0, 0), (-1, -1), 6),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+            ("LEFTPADDING", (0, 0), (0, 0), 0),
+            ("RIGHTPADDING", (0, 0), (0, 0), 0),
+        ]))
+        return KeepTogether([t, Spacer(1, 3 * mm)])
+
+    def _image(self, key, width, max_h):
+        """Render PNG placed on the figure card; the alpha is flattened onto the card colour here
+        because ReportLab would otherwise flatten it onto white and leave a visible box."""
+        path = self.images.get(key)
+        if not path:
+            return None
+        import io
+        from PIL import Image as PILImage
+        im = PILImage.open(path).convert("RGBA")
+        im.putalpha(im.getchannel("A").point(lambda v: 0 if v < 4 else v))   # drop near-invisible haze
+        bg = PILImage.new("RGBA", im.size, T.TINT.hexval().replace("0x", "#"))
+        bg.alpha_composite(im)
+        buf = io.BytesIO()
+        bg.convert("RGB").save(buf, "PNG")
+        buf.seek(0)
+        iw, ih = im.size
+        w = width
+        h = w * ih / iw
+        if h > max_h:
+            h, w = max_h, max_h * iw / ih
+        return Image(buf, width=w, height=h)
+
+    def _photo_card(self, flowable, caption):
+        """Figure on a tinted card with a caption underneath."""
+        t = Table([[flowable]], colWidths=[INNER_W])
+        t.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, -1), T.TINT),
+            ("BOX", (0, 0), (-1, -1), 0.6, T.RULE),
+            ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("TOPPADDING", (0, 0), (-1, -1), 6),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+        ]))
+        return KeepTogether([t, Paragraph(esc(caption), self.st["caption"])])
+
+    # ── build ────────────────────────────────────────────────────
     def generate(self) -> str:
         doc = SimpleDocTemplate(
             self.output_path,
             pagesize=A4,
             leftMargin=MARGIN, rightMargin=MARGIN,
-            topMargin=20*mm, bottomMargin=15*mm,
-            title=f"{self.device_name} — Design Report",
-            author="Handheld 3D Shell Builder",
+            topMargin=19 * mm, bottomMargin=17 * mm,
+            title=f"{self.device_name} - Build Guide",
+            author="Puromo",
         )
-        doc._model_name = self.device_name
+        doc._model_name = self.spec.get("model") or self.device_name
 
         story = []
         story += self._cover()
@@ -331,561 +439,645 @@ class PDFReportGenerator:
         story += self._section_safety()
         story += self._section_signature()
 
-        def _first_page(c, d):
-            _cover_page(c, d)
-        def _later_pages(c, d):
-            _page_header_footer(c, d)
-
-        doc.build(story,
-                  onFirstPage=_first_page,
-                  onLaterPages=_later_pages)
+        doc.build(story, onFirstPage=_cover_decor, onLaterPages=_page_decor)
         return self.output_path
 
     # ── Cover ────────────────────────────────────────────────────
+    def _chips(self, items, on_dark=False):
+        """Row of small rounded 'spec chips' (label over value)."""
+        st = self.st
+        lab = ParagraphStyle("chl", fontName=T.SANS, fontSize=6.5, leading=8,
+                             textColor=T.PCB_LT if on_dark else T.MUTED)
+        val = ParagraphStyle("chv", fontName=T.BOLD, fontSize=10, leading=12.5,
+                             textColor=T.WHITE if on_dark else T.INK)
+        cells = [[[Paragraph(esc(l).upper(), lab), Paragraph(esc(v), val)] for l, v in items]]
+        n = len(items)
+        t = Table(cells, colWidths=[INNER_W / n] * n)
+        t.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, -1), T.PCB_DK if on_dark else T.TINT),
+            ("LINEAFTER", (0, 0), (-2, -1), 0.6, T.PCB if on_dark else T.RULE),
+            ("BOX", (0, 0), (-1, -1), 0.6, T.PCB if on_dark else T.RULE),
+            ("LEFTPADDING", (0, 0), (-1, -1), 8), ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+            ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ]))
+        return t
+
     def _cover(self):
         st = self.st
-        model   = self.spec.get("model","—")
-        vendor  = self.spec.get("vendor","—").title()
-        iface   = self.spec.get("interface","—")
-        ic      = self.spec.get("controller_ic","—")
-        rw, rh  = self.spec.get("resolution_w",0), self.spec.get("resolution_h",0)
-        sw      = self.geom.get("shell_width_mm",0)
-        sh      = self.geom.get("shell_height_mm",0)
-        sd      = self.geom.get("shell_depth_mm",0)
+        s, g = self.spec, self.geom
+        model = s.get("model", "-")
+        vendor = (s.get("vendor") or "-").title()
+        rw, rh = s.get("resolution_w", 0), s.get("resolution_h", 0)
+        title_style = st["cover_title"]
+        if len(self.device_name) > 24:
+            title_style = ParagraphStyle("ct2", parent=title_style, fontSize=22, leading=27)
+
+        hero = self._image("hero", INNER_W - 12 * mm, 100 * mm)
+        if hero is not None:
+            fig, cap = hero, "Rendered from your design - what you are about to build"
+        else:
+            fig = BoardDrawing(s, g, INNER_W - 12 * mm, max_h=92 * mm)
+            cap = "Top view of the board, drawn to scale from the design data"
+
         return [
-            Spacer(1, 60*mm),
-            Paragraph(self.device_name, st["cover_title"]),
-            Paragraph(model, st["cover_sub"]),
-            Paragraph(f"{vendor}  ·  {iface}  ·  {ic}", st["cover_badge"]),
-            Spacer(1, 6*mm),
-            Paragraph(
-                f"Shell: {sw}×{sh}×{sd} mm  ·  "
-                f"Display: {rw}×{rh}px  ·  "
-                f"PPI: {self.geom.get('ppi','—')}",
-                st["cover_badge"]
-            ),
-            Spacer(1, 4*mm),
-            Paragraph("Design Document — Confidential", st["cover_badge"]),
-            Paragraph(datetime.now().strftime("%B %d, %Y"), st["cover_sub"]),
-            PageBreak(),
+            Spacer(1, 14 * mm),
+            Paragraph("RASPBERRY PI HANDHELD  /  BUILD GUIDE", st["kicker"]),
+            Paragraph(esc(self.device_name), title_style),
+            Paragraph(esc(model if vendor.lower() in model.lower() else f"{model}  -  {vendor}"), st["cover_sub"]),
+            Spacer(1, 6 * mm),
+            self._chips([
+                ("Display", f"{rw} x {rh} px"),
+                ("Controller", s.get("controller_ic", "-")),
+                ("Bus", s.get("interface", "-")),
+                ("Host", "Plug-on HAT" if self.has_socket else "8-wire cable"),
+            ], on_dark=True),
+            Spacer(1, BAND_H - 19 * mm - 62 * mm + 14 * mm),
+            self._photo_card(fig, cap),
+            self._chips([
+                ("Shell", f"{g.get('shell_width_mm', 0):g} x {g.get('shell_height_mm', 0):g} x "
+                          f"{g.get('shell_depth_mm', 0):g} mm"),
+                ("Pixel density", f"{g.get('ppi', '-')} PPI"),
+                ("Date", datetime.now().strftime("%d %b %Y")),
+            ]),
         ]
 
-    # ── Table of Contents ────────────────────────────────────────
+    # ── Table of contents ────────────────────────────────────────
     def _toc(self):
+        st = self.st
         sections = [
-            ("1", "Computational Architecture"),
-            ("2", "Physical Design & Shell Geometry"),
-            ("3", "Display Mathematics"),
-            ("4", "Pinout Reference — GPIO Header Map"),
-            ("5", "Wiring Diagram & Wire Colours"),
-            ("6", "Firmware Architecture & Boot Sequence"),
-            ("7", "Assembly Guide & Bill of Materials"),
-            ("8", "3D Print Settings"),
-            ("9", "Safety Checklist"),
-            ("10","Notes & Sign-Off"),
+            ("1", "Meet your board", "dimensions, spec sheet, shopping list"),
+            ("2", "Physical design", "stack diagram and shell geometry"),
+            ("3", "Display mathematics", "PPI, pixel pitch, lid cutout"),
+            ("4", "Pinout reference", "which header pin does what"),
+            ("5", "Wiring and wire colours", "colour code and golden rules"),
+            ("6", "Firmware", "enable SPI, boot order, scheduler"),
+            ("7", "Assembly guide", "parts list and step by step"),
+            ("8", "3D print settings", "per-part slicer settings"),
+            ("9", "Safety checklist", "before you power on"),
+            ("10", "Notes and sign-off", "revision block"),
         ]
-        rows = [["§", "Section"]] + [[s, t] for s, t in sections]
-        tbl = Table(rows, colWidths=[12*mm, INNER_W-12*mm])
-        tbl.setStyle(dark_table_style())
-        return [
-            Paragraph("Contents", self.st["h1"]),
-            tbl,
-            PageBreak(),
-        ]
+        num = ParagraphStyle("tn", parent=st["cell_b"], textColor=T.BERRY, fontSize=9)
+        rows = [[Paragraph(n, num), Paragraph(f"<b>{esc(t)}</b>", st["cell"]),
+                 Paragraph(esc(d), st["note"])] for n, t, d in sections]
+        half = (len(rows) + 1) // 2
+        left, right = rows[:half], rows[half:]
+        while len(right) < len(left):
+            right.append(["", "", ""])
+        data = [l + r for l, r in zip(left, right)]
+        cw = [8 * mm, 36 * mm, INNER_W / 2 - 44 * mm]
+        t = Table(data, colWidths=cw + cw)
+        t.setStyle(TableStyle([
+            ("LINEBELOW", (0, 0), (-1, -1), 0.4, T.RULE),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+            ("LEFTPADDING", (3, 0), (3, -1), 10),
+        ]))
+        from reportlab.platypus import PageBreak
+        return [PageBreak(), SectionHead("*", "In this guide"), Spacer(1, 2 * mm), t, Spacer(1, 6 * mm)]
 
     # ── 1. Architecture ──────────────────────────────────────────
     def _section_architecture(self):
         st = self.st
-        s  = self.spec
-        g  = self.geom
+        s, g = self.spec, self.geom
+        boards = ", ".join(s.get("compatible_boards", []) or ["-"])
+        if self.has_socket:
+            host = (f"{s.get('gpio_rows', 2)}x{s.get('gpio_cols', 20)} socket "
+                    f"({s.get('gpio_rows', 2) * s.get('gpio_cols', 20)} pins), pitch "
+                    f"{s.get('gpio_header_pitch_mm', 2.54)} mm, "
+                    f"{str(s.get('gpio_header_variant', 'standard_11mm')).replace('_', ' ')}")
+            gap = f"{s.get('gpio_header_mated_gap_mm', 11.5)} mm"
+            intro = (
+                f"The <b>{esc(self.device_name)}</b> is built around the <b>{esc(s.get('model', '-'))}</b> "
+                f"({esc((s.get('vendor') or '-').title())}), a {esc(s.get('interface', 'SPI'))} display / input "
+                f"HAT driven by the <b>{esc(s.get('controller_ic', 'ST7789'))}</b>. It plugs straight onto the "
+                f"Pi's 40-pin header, which leaves a {gap} gap between the two boards. "
+                f"The printed shell measures <b>{g.get('shell_width_mm', 0):g} x {g.get('shell_height_mm', 0):g} x "
+                f"{g.get('shell_depth_mm', 0):g} mm</b> and keeps 1.5 mm of air above the tallest part.")
+        else:
+            host = "8-pin cable header (no 40-pin socket) - wired to the Pi with jumper wires"
+            gap = "n/a - module is cabled, not stacked"
+            intro = (
+                f"The <b>{esc(self.device_name)}</b> is built around the <b>{esc(s.get('model', '-'))}</b> "
+                f"({esc((s.get('vendor') or '-').title())}), a {esc(s.get('interface', 'SPI'))} display "
+                f"module driven by the <b>{esc(s.get('controller_ic', 'ST7789'))}</b>. It has no 40-pin socket: "
+                f"eight wires run from its header to the Pi (section 4). "
+                f"The printed shell measures <b>{g.get('shell_width_mm', 0):g} x {g.get('shell_height_mm', 0):g} x "
+                f"{g.get('shell_depth_mm', 0):g} mm</b> and keeps 1.5 mm of air above the tallest part.")
+
         rows = [
             ["Field", "Value"],
-            ["Device Name",        self.device_name],
-            ["PCB Model",          s.get("model","—")],
-            ["Vendor",             s.get("vendor","—").title()],
-            ["Controller IC",      s.get("controller_ic","—")],
-            ["Communication Bus",  s.get("interface","—")],
-            ["Operating Voltage",  f"{s.get('voltage_v',3.3)} V"],
-            ["Host Board",         ", ".join(s.get("compatible_boards",[]) or ["—"])],
-            ["GPIO Header",        f"{s.get('gpio_rows',2)}×{s.get('gpio_cols',20)} "
-                                   f"({s.get('gpio_rows',2)*s.get('gpio_cols',20)} pins)  "
-                                   f"pitch {s.get('gpio_header_pitch_mm',2.54)} mm"],
-            ["Header Variant",     s.get("gpio_header_variant","standard_11mm")],
-            ["Mated Stack Gap",    f"{s.get('gpio_header_mated_gap_mm',11.5)} mm"],
-            ["PCB Dimensions",     f"{s.get('board_width_mm',0)}×"
-                                   f"{s.get('board_height_mm',0)}×"
-                                   f"{s.get('board_thickness_mm',1.6)} mm"],
-            ["Tallest Component",  f"{s.get('tallest_component_mm',0)} mm  "
-                                   f"({s.get('tallest_component_label','—')})"],
+            ["Device name", self.device_name],
+            ["Board", s.get("model", "-")],
+            ["Vendor", (s.get("vendor") or "-").title()],
+            ["Controller IC", s.get("controller_ic", "-")],
+            ["Bus", s.get("interface", "-")],
+            ["Logic voltage", f"{s.get('voltage_v', 3.3)} V"],
+            ["Works with", boards],
+            ["Connection to the Pi", host],
+            ["Stack gap", gap],
+            ["Board size", f"{s.get('board_width_mm', 0)} x {s.get('board_height_mm', 0)} x "
+                           f"{s.get('board_thickness_mm', 1.6)} mm"],
+            ["Tallest part", f"{s.get('tallest_component_mm', 0)} mm  ({s.get('tallest_component_label', '-')})"],
         ]
-        tbl = Table(rows, colWidths=[55*mm, INNER_W-55*mm])
-        tbl.setStyle(dark_table_style())
 
-        arch_text = (
-            f"The <b>{self.device_name}</b> is built around the <b>{s.get('model','—')}</b> "
-            f"({s.get('vendor','—').title()}), a {s.get('interface','SPI')}-interfaced "
-            f"display/input HAT controlled by the <b>{s.get('controller_ic','ST7789')}</b> IC. "
-            f"The host Raspberry Pi connects via its 40-pin GPIO header using a "
-            f"<b>{s.get('gpio_header_variant','standard_11mm').replace('_',' ')}</b> female header "
-            f"creating a {s.get('gpio_header_mated_gap_mm',11.5)} mm board-to-board gap. "
-            f"All logic signals operate at <b>3.3 V</b> — 5 V levels will damage the HAT. "
-            f"The complete shell envelope measures "
-            f"<b>{g.get('shell_width_mm',0)} × {g.get('shell_height_mm',0)} × "
-            f"{g.get('shell_depth_mm',0)} mm</b> and accommodates the full component stack "
-            f"with {1.5} mm clearance above the tallest component."
-        )
+        need = []
+        need.append(f"A Raspberry Pi: {esc(boards)}")
+        need.append(f"The {esc(s.get('model', 'display board'))}"
+                    + ("" if self.has_socket else " plus 8 jumper wires (or its 8-pin cable) to the Pi"))
+        for key, d in (self.asm.get("bom_hardware", {}).get("fasteners", {}) or {}).items():
+            need.append(f"{d.get('qty', '?')} x {esc(key.replace('_', ' '))} - {esc(d.get('purpose', ''))}")
+        fil = self.asm.get("bom_filament", {})
+        need.append(f"A 3D printer and about {fil.get('estimated_mass_g', '?')} g of "
+                    f"{esc(fil.get('recommended_material', 'PETG'))}")
+        need.append("A micro-SD card with Raspberry Pi OS, and a 5 V power supply")
+
+        figure = BoardDrawing(s, g, INNER_W - 12 * mm, max_h=80 * mm)
+        cap = ("Top view to scale. Dashed outline: the 40-pin socket on the underside."
+               if self.has_socket else
+               "Top view to scale. Small rings: the module's 8 through-hole header pads.")
         return [
-            Paragraph("1. Computational Architecture", st["h1"]),
-            Paragraph(arch_text, st["body"]),
-            Spacer(1, 2*mm),
-            tbl,
-            PageBreak(),
+            SectionHead(1, "Meet your board"),
+            Paragraph(intro, st["body"]),
+            self._photo_card(figure, cap),
+            self._table(rows, [42 * mm, INNER_W - 42 * mm], bold_first_col=True),
+            Spacer(1, 4 * mm),
+            self._callout("need", "You'll need", [f"-  {n}" for n in need]),
+            self._callout("heads", "Heads up", [
+                "Every signal on this board is <b>3.3 V</b>. Feeding 5 V into a GPIO pin can "
+                "permanently damage the Pi."]),
         ]
 
     # ── 2. Physical Design ───────────────────────────────────────
     def _section_physical(self):
         st = self.st
-        g  = self.geom
+        g = self.geom
         notes = g.get("assembly_notes", [])
         rows = [
             ["Dimension", "Value", "Formula"],
-            ["Shell Width",   f"{g.get('shell_width_mm',0)} mm",
-             "board_w + 2×clearance + 2×wall"],
-            ["Shell Height",  f"{g.get('shell_height_mm',0)} mm",
-             "board_h + 2×clearance + 2×wall"],
-            ["Shell Depth",   f"{g.get('shell_depth_mm',0)} mm",
-             "floor + standoff + PCB + gap + HAT + lid"],
-            ["Corner Radius", f"{g.get('corner_radius',3)} mm", "constant"],
-            ["Wall Thickness","2.0 mm", "constant"],
-            ["Floor Thickness","2.5 mm","constant"],
-            ["Lid Thickness", "1.8 mm", "constant"],
-            ["Standoff Height","3.0 mm","constant"],
-            ["PCB Offset X",  f"{g.get('pcb_offset_x',0)} mm",
-             "wall + clearance"],
-            ["PCB Offset Y",  f"{g.get('pcb_offset_y',0)} mm",
-             "wall + clearance"],
-            ["PCB Z (floor)", f"{g.get('pcb_z_from_floor',0)} mm",
-             "floor + standoff"],
-            ["Mounting Bosses",
-             f"{len(g.get('mounting_bosses',[]))} × Ø5.0mm OD / Ø2.9mm ID",
-             "corners + 3.5mm inset"],
-            ["Snap-fit Tabs",
-             f"{len(g.get('snap_fit_positions',[]))}",
-             "perimeter midpoints"],
-            ["Structural Ribs",
-             f"{len(g.get('ribs',[]))}",
-             "≤20mm spacing"],
+            ["Shell width", f"{g.get('shell_width_mm', 0)} mm", "board_w + 2 x clearance + 2 x wall"],
+            ["Shell height", f"{g.get('shell_height_mm', 0)} mm", "board_h + 2 x clearance + 2 x wall"],
+            ["Shell depth", f"{g.get('shell_depth_mm', 0)} mm", "floor + standoff + Pi PCB + gap + HAT + lid"],
+            ["Corner radius", f"{g.get('corner_radius', 3)} mm", "constant"],
+            ["Wall thickness", "2.0 mm", "constant"],
+            ["Floor thickness", "2.5 mm", "constant"],
+            ["Lid thickness", "1.8 mm", "constant"],
+            ["Standoff height", "3.0 mm", "constant"],
+            ["PCB offset X", f"{g.get('pcb_offset_x', 0)} mm", "wall + clearance"],
+            ["PCB offset Y", f"{g.get('pcb_offset_y', 0)} mm", "wall + clearance"],
+            ["PCB Z (from floor)", f"{g.get('pcb_z_from_floor', 0)} mm", "floor + standoff"],
+            ["Mounting bosses", f"{len(g.get('mounting_bosses', []))} x 5.0 mm OD / 2.9 mm ID",
+             "corners, 3.5 mm inset"],
+            ["Snap-fit tabs", f"{len(g.get('snap_fit_positions', []))}", "perimeter midpoints"],
+            ["Structural ribs", f"{len(g.get('ribs', []))}", "max 20 mm spacing"],
         ]
-        tbl = Table(rows, colWidths=[45*mm, 35*mm, INNER_W-80*mm])
-        tbl.setStyle(dark_table_style())
-
-        notes_items = [Paragraph(f"• {n}", st["note"]) for n in notes]
-        return [
-            Paragraph("2. Physical Design & Shell Geometry", st["h1"]),
-            tbl,
-            Spacer(1, 3*mm),
-            Paragraph("Design Notes:", st["h2"]),
-            *notes_items,
-            PageBreak(),
+        stack = StackDiagram(self.spec, g, INNER_W - 12 * mm, height=98 * mm)
+        out = [
+            CondPageBreak(110 * mm),
+            SectionHead(2, "Physical design"),
+            Paragraph("Everything stacks on four brass standoffs inside a two-part printed shell. "
+                      "The table gives every shell dimension and the stack-up diagram after it pulls each layer "
+                      "apart so you can see its real thickness.",
+                      st["body"]),
         ]
+        closed = self._image("closed", INNER_W - 12 * mm, 75 * mm)
+        if closed is not None:
+            out.append(self._photo_card(closed, "The printed shell, closed (render of the generated model)"))
+        out.append(self._table(rows, [40 * mm, 52 * mm, INNER_W - 92 * mm], bold_first_col=True))
+        out += self._h2("Stack-up")
+        out.append(self._photo_card(stack, "Exploded side view - thicknesses are from the geometry engine"))
+        if notes:
+            out += self._h2("Design notes")
+            out += [Paragraph("-  " + esc(n), st["body"]) for n in notes]
+        return out
 
     # ── 3. Display Mathematics ───────────────────────────────────
     def _section_display_math(self):
         st = self.st
-        s  = self.spec
-        g  = self.geom
-        rw, rh = s.get("resolution_w",240), s.get("resolution_h",240)
-        dw, dh = s.get("display_width_mm",0), s.get("display_height_mm",0)
-        dia    = s.get("display_diagonal_inch",0)
-        ppi    = g.get("ppi",0)
-        pitch  = g.get("pixel_pitch_mm",0)
-        diag_mm= g.get("display_diagonal_mm",0)
-
-        dc = g.get("display_cutout",{})
+        s, g = self.spec, self.geom
+        rw, rh = s.get("resolution_w", 240), s.get("resolution_h", 240)
+        dw, dh = s.get("display_width_mm", 0), s.get("display_height_mm", 0)
+        dia = s.get("display_diagonal_inch", 0)
+        ppi = g.get("ppi", 0)
+        pitch = g.get("pixel_pitch_mm", 0)
+        diag_mm = g.get("display_diagonal_mm", 0)
+        dc = g.get("display_cutout", {})
         rows = [
-            ["Parameter","Value","Formula"],
-            ["Resolution",         f"{rw}×{rh} px",           "—"],
-            ["Active Area",        f"{dw}×{dh} mm",           "—"],
-            ["Diagonal (inch)",    f"{dia}\"",                 "—"],
-            ["Diagonal (mm)",      f"{diag_mm} mm",           "√(w²+h²)"],
-            ["Pixel Pitch",        f"{pitch} mm/px",          "active_w / res_w"],
-            ["PPI",                f"{ppi}",                  "√(rx²+ry²) / dia_in"],
-            ["Lid Cutout W",       f"{dc.get('w',0)} mm",     "active_w − 2×bezel(0.8mm)"],
-            ["Lid Cutout H",       f"{dc.get('h',0)} mm",     "active_h − 2×bezel(0.8mm)"],
-            ["Cutout Center X",    f"{dc.get('x',0)+dc.get('w',0)/2:.1f} mm",
-             "pcb_offset_x + board_w×0.33"],
-            ["Cutout Center Y",    f"{dc.get('y',0)+dc.get('h',0)/2:.1f} mm",
-             "pcb_offset_y + board_h/2"],
-            ["Recess Depth",       "1.2 mm",                  "constant"],
-            ["Bezel Lip",          "0.8 mm",                  "constant"],
+            ["Parameter", "Value", "Formula"],
+            ["Resolution", f"{rw} x {rh} px", "-"],
+            ["Active area", f"{dw} x {dh} mm", "-"],
+            ["Diagonal (inch)", f"{dia}\"", "-"],
+            ["Diagonal (mm)", f"{diag_mm} mm", "sqrt(w^2 + h^2)"],
+            ["Pixel pitch", f"{pitch} mm/px", "active_w / res_w"],
+            ["PPI", f"{ppi}", "sqrt(rx^2 + ry^2) / diagonal_in"],
+            ["Lid cutout W", f"{dc.get('w', 0)} mm", "active_w - 2 x bezel (0.8 mm)"],
+            ["Lid cutout H", f"{dc.get('h', 0)} mm", "active_h - 2 x bezel (0.8 mm)"],
+            ["Cutout centre X", f"{dc.get('x', 0) + dc.get('w', 0) / 2:.1f} mm", "pcb_offset_x + board_w x 0.33"],
+            ["Cutout centre Y", f"{dc.get('y', 0) + dc.get('h', 0) / 2:.1f} mm", "pcb_offset_y + board_h / 2"],
+            ["Recess depth", "1.2 mm", "constant"],
+            ["Bezel lip", "0.8 mm", "constant"],
         ]
-        tbl = Table(rows, colWidths=[48*mm, 35*mm, INNER_W-83*mm])
-        tbl.setStyle(dark_table_style())
-        return [
-            Paragraph("3. Display Mathematics", st["h1"]),
+        return [KeepTogether([
+            SectionHead(3, "Display mathematics"),
             Paragraph(
-                f"The {dia}\" display ({rw}×{rh}px) achieves <b>{ppi} PPI</b> with a "
-                f"pixel pitch of <b>{pitch} mm</b>. The lid cutout of "
-                f"<b>{dc.get('w',0)}×{dc.get('h',0)} mm</b> provides a 0.8 mm bezel "
-                f"lip around the active area for mechanical retention.",
-                st["body"]
-            ),
-            tbl,
-            PageBreak(),
-        ]
+                f"The {dia}\" display ({rw} x {rh} px) works out to <b>{ppi} PPI</b> with a pixel pitch of "
+                f"<b>{pitch} mm</b>. The lid cutout is <b>{dc.get('w', 0)} x {dc.get('h', 0)} mm</b>, which "
+                f"leaves a 0.8 mm lip around the active area to hold the glass in place.", st["body"]),
+            self._table(rows, [40 * mm, 40 * mm, INNER_W - 80 * mm], bold_first_col=True),
+        ])]
 
     # ── 4. Pinout Reference ──────────────────────────────────────
+    def _signal_map(self):
+        """phys pin -> (label, detail, hex) for every header pin this design uses."""
+        p = self.pinout
+        gpio_map = p.get("gpio_map", [])
+        by_key = {pin["gpio_key"]: pin for pin in gpio_map}
+        signals = {}
+        for tbl in p.get("wiring_tables", {}).values():
+            for row in tbl["rows"]:
+                ph = row.get("phys_pin")
+                if not isinstance(ph, int):
+                    continue
+                name = str(row.get("gpio_name", ""))
+                detail = (f"{name}  -  {row.get('wire_name', '')} wire" if not self.has_socket
+                          else f"{name}  -  {row.get('role', '')}")
+                signals[ph] = (str(row.get("module_pin", "")), T.clean(detail), row.get("wire_colour"))
+            for sig, info in (tbl.get("extra_signals") or {}).items():
+                pin = by_key.get(info.get("gpio_key"))
+                if pin:
+                    signals[pin["phys"]] = (sig, T.clean(f"{pin['name']}  -  on-board"), "#4f8f1c")
+        return signals
+
     def _section_pinout(self):
         st = self.st
-        p  = self.pinout
-        story = [Paragraph("4. Pinout Reference — GPIO Header Map", st["h1"])]
-
-        # GPIO header diagram
-        gpio_map    = p.get("gpio_map", [])
-        claimed_map = {pin["gpio_key"]: pin.get("claimed_by")
-                       for pin in gpio_map if pin.get("claimed_by")}
-        story.append(GPIODiagram(gpio_map, claimed_map, width=INNER_W))
-        story.append(Spacer(1, 4*mm))
-
-        # Per-module wiring tables
-        for mod_key, tbl_data in p.get("wiring_tables", {}).items():
-            story.append(Paragraph(tbl_data["label"], st["h2"]))
+        p = self.pinout
+        story = [CondPageBreak(150 * mm), SectionHead(4, "Pinout reference")]
+        if self.has_socket:
             story.append(Paragraph(
-                f"Interface: <b>{tbl_data['interface']}</b>  ·  "
-                f"Voltage: <b>{tbl_data['voltage']} V</b>",
-                st["note"]
-            ))
-            rows = [["Module Pin","BCM","Phys","GPIO Name","Wire","Req","Note"]]
-            for row in tbl_data["rows"]:
+                "This HAT plugs straight onto all 40 pins - no wires needed. The coloured pins are the ones "
+                "it actually uses; grey pins are free for your own add-ons.", st["body"]))
+        else:
+            story.append(Paragraph(
+                "This module is <b>cabled</b>: run one wire from each module pin to the Pi pin shown. "
+                "Wire colours follow the table below so you can tell the lines apart.", st["body"]))
+        fig = PinoutDiagram(p.get("gpio_map", []), self._signal_map(), INNER_W)
+        story.append(self._photo_card(
+            fig, "Raspberry Pi 40-pin header. Red = 3V3, orange = 5V, black = ground, "
+                 "coloured = used by this design, pale = free."))
+
+        for mod_key, tbl_data in p.get("wiring_tables", {}).items():
+            block = [*self._h2(tbl_data["label"]),
+                     Paragraph(f"Interface: <b>{esc(tbl_data['interface'])}</b>  -  "
+                               f"Voltage: <b>{esc(tbl_data['voltage'])} V</b>", st["note"])]
+            rows = [["Module pin", "BCM", "Pi pin", "GPIO", "Wire", "Req", "Note"]]
+            fills = {}
+            for i, row in enumerate(tbl_data["rows"], start=1):
                 rows.append([
                     row["module_pin"],
-                    str(row["bcm"]),
+                    "-" if row.get("bcm") is None else str(row["bcm"]),
                     str(row["phys_pin"]),
-                    row["gpio_name"][:22],
+                    row["gpio_name"],
                     row["wire_name"],
-                    "✓" if row["required"] else "opt",
-                    Paragraph(row["note"][:55], st["mono_sm"]),
+                    "yes" if row["required"] else "opt",
+                    row["note"],
                 ])
-            t = Table(rows,
-                      colWidths=[18*mm,10*mm,10*mm,40*mm,22*mm,8*mm,
-                                 INNER_W-108*mm])
-            t.setStyle(dark_table_style())
-            story.append(t)
+                try:
+                    fills[(4, i)] = HexColor(row["wire_colour"])
+                except Exception:
+                    pass
+            # wire cells sit on their own colour: pick a readable text colour
+            for i, row in enumerate(tbl_data["rows"], start=1):
+                if (4, i) in fills:
+                    c = fills[(4, i)]
+                    dark = (0.299 * c.red + 0.587 * c.green + 0.114 * c.blue) < 0.55
+                    rows[i][4] = Paragraph(
+                        f"<font color='{'#ffffff' if dark else '#1d2622'}'><b>{esc(row['wire_name'])}</b></font>",
+                        st["cell"])
+            t = self._table(rows, [19 * mm, 11 * mm, 12 * mm, 29 * mm, 26 * mm, 11 * mm,
+                                   INNER_W - 108 * mm], bold_first_col=True, fills=fills,
+                            align_center_cols=(1, 2, 5))
+            block.append(t)
 
-            # Extra signals (joystick directions, etc.)
             extras = tbl_data.get("extra_signals", {})
             if extras:
-                story.append(Paragraph("Additional Signals:", st["h3"]))
-                ex_rows = [["Signal","BCM","Wire","Note"]]
+                block.append(Paragraph("On-board keys and joystick (already wired on the PCB)", st["h3"]))
+                ex_rows = [["Signal", "GPIO", "Note"]]
                 for sig, info in extras.items():
-                    ex_rows.append([
-                        sig,
-                        str(info.get("gpio_key","—")),
-                        info.get("role","—"),
-                        Paragraph(info.get("note","")[:60], st["mono_sm"]),
-                    ])
-                t2 = Table(ex_rows,
-                           colWidths=[22*mm,20*mm,18*mm,INNER_W-60*mm])
-                t2.setStyle(dark_table_style())
-                story.append(t2)
-
-            story.append(Spacer(1, 2*mm))
-
-        story.append(PageBreak())
+                    ex_rows.append([sig, info.get("gpio_key", "-"), info.get("note", "")])
+                block.append(self._table(ex_rows, [26 * mm, 24 * mm, INNER_W - 50 * mm],
+                                         bold_first_col=True))
+            story += block
         return story
 
-    # ── 5. Wiring Diagram ────────────────────────────────────────
+    # ── 5. Wiring ────────────────────────────────────────────────
     def _section_wiring(self):
-        st  = self.st
-        p   = self.pinout
-        wc  = p.get("wire_colours", {})
-        story = [Paragraph("5. Wiring Diagram & Wire Colour Code", st["h1"])]
-
-        # Wire colour legend table
-        story.append(Paragraph("Wire Colour Reference (IEC 60757 + Electronics Convention)", st["h2"]))
-        rows = [["Signal Role","Colour","Hex","Usage Note"]]
-        WIRE_NOTES = {
-            "3V3":  "3.3V power rail — all HAT logic",
-            "5V":   "5V power — boost converter output, NOT GPIO",
-            "GND":  "Common ground — all modules share",
-            "MOSI": "SPI data master→slave (DIN on display)",
-            "MISO": "SPI data slave→master (ADC output)",
-            "SCLK": "SPI clock — shared by all SPI devices",
-            "CS":   "Chip Select — unique per SPI device (active LOW)",
-            "DC":   "Data/Command select for display (HIGH=data)",
-            "RST":  "Hardware reset — active LOW, pulse ≥10µs",
-            "BL":   "Backlight PWM — GPIO24 via transistor",
-            "SCL":  "I2C clock",
-            "SDA":  "I2C data",
-            "TX":   "UART transmit",
-            "RX":   "UART receive",
-            "GPIO": "General purpose I/O (button, LED, etc.)",
+        st = self.st
+        p = self.pinout
+        wc = p.get("wire_colours", {})
+        used = {row.get("role") for tbl in p.get("wiring_tables", {}).values() for row in tbl["rows"]}
+        roles = [r for r in wc if r in used] or list(wc)
+        notes = {
+            "3V3": "3.3 V power rail - all HAT logic",
+            "5V": "5 V power - supply rail, never a GPIO signal",
+            "GND": "Common ground - every module shares it",
+            "MOSI": "SPI data, Pi to module (DIN on the display)",
+            "MISO": "SPI data, module to Pi",
+            "SCLK": "SPI clock - shared by all SPI devices",
+            "CS": "Chip select - one per SPI device (active LOW)",
+            "DC": "Data/command select for the display (HIGH = data)",
+            "RST": "Hardware reset - active LOW, pulse at least 10 us",
+            "BL": "Backlight control (PWM capable)",
+            "SCL": "I2C clock", "SDA": "I2C data",
+            "TX": "UART transmit", "RX": "UART receive",
+            "GPIO": "General purpose I/O (button, LED, ...)",
         }
-        for role, data in wc.items():
-            rows.append([
-                role,
-                data["name"],
-                f"#{data['hex']}",
-                WIRE_NOTES.get(role, ""),
-            ])
-        t = Table(rows, colWidths=[18*mm, 25*mm, 18*mm, INNER_W-61*mm])
-        t.setStyle(dark_table_style())
-
-        # Add colour cell to left column
-        for i, row in enumerate(rows[1:], 1):
-            hex_val = row[2].lstrip("#")
+        rows = [["Signal", "Colour", "Hex", "What it carries"]]
+        fills = {}
+        for i, role in enumerate(roles, start=1):
+            d = wc[role]
+            rows.append([role, d["name"], f"#{d['hex']}", notes.get(role, "")])
             try:
-                fill = HexColor(f"#{hex_val}")
+                fills[(0, i)] = HexColor(f"#{d['hex']}")
             except Exception:
-                fill = C_BORDER
-            t.setStyle(TableStyle([
-                ("BACKGROUND", (0,i),(0,i), fill),
-                ("TEXTCOLOR",  (0,i),(0,i), C_WHITE),
-                ("FONTNAME",   (0,i),(0,i), "Helvetica-Bold"),
-            ]))
+                pass
+        for i, role in enumerate(roles, start=1):
+            c = fills.get((0, i))
+            if c is not None:
+                dark = (0.299 * c.red + 0.587 * c.green + 0.114 * c.blue) < 0.55
+                rows[i][0] = Paragraph(
+                    f"<font color='{'#ffffff' if dark else '#1d2622'}'><b>{esc(role)}</b></font>", st["cell"])
+        t = self._table(rows, [20 * mm, 28 * mm, 20 * mm, INNER_W - 68 * mm], fills=fills)
 
-        story.append(t)
-        story.append(Spacer(1, 4*mm))
-
-        # Wiring safety rules
-        story.append(Paragraph("Critical Wiring Rules:", st["h2"]))
         rules = [
-            "NEVER connect 5V to any HAT GPIO signal line — maximum 3.3V.",
-            "ALWAYS wire all GND lines to a common ground point before powering up.",
-            "CS pins MUST be HIGH (deasserted) on ALL SPI devices before changing the active device.",
-            "RST pulse: hold LOW ≥ 10µs, then HIGH; wait ≥ 120ms before first SPI command.",
-            "SPI MOSI/MISO/SCLK are shared — only the CS line distinguishes devices.",
-            "I2C pull-up resistors (4.7kΩ to 3.3V) required when adding non-HAT I2C devices.",
-            "NeoPixel/WS2812B: add 300–500Ω on data line; 1000µF cap across 5V/GND at strip.",
-            "Battery: NEVER connect backwards. Always use a battery with a protection PCB.",
+            "NEVER connect 5 V to a GPIO signal line - the limit is 3.3 V.",
+            "Join every GND to a common ground before you power up.",
+            "Keep CS HIGH (deasserted) on every SPI device before you switch the active one.",
+            "RST: hold LOW for at least 10 us, then HIGH; wait 120 ms before the first SPI command.",
+            "MOSI / MISO / SCLK are shared - only the CS line tells devices apart.",
+            "I2C pull-up resistors (4.7 kOhm to 3.3 V) are needed when you add non-HAT I2C devices.",
+            "NeoPixel / WS2812B: 300-500 Ohm on the data line and a 1000 uF capacitor across 5 V / GND.",
+            "Battery: never connect it backwards, and always use a cell with a protection PCB.",
         ]
-        for r in rules:
-            story.append(Paragraph(f"⚠  {r}", st["warn"]))
+        sel = set(p.get("selected_modules") or [])
+        if sel:   # keep only the rules for hardware this design actually has
+            if not sel & {"i2c_oled_ssd1306", "imu_mpu6050"}:
+                rules = [r for r in rules if not r.startswith("I2C pull-up")]
+            if "neopixel_ws2812b" not in sel:
+                rules = [r for r in rules if not r.startswith("NeoPixel")]
+            if "lipo_tp4056" not in sel:
+                rules = [r for r in rules if not r.startswith("Battery")]
 
-        story.append(PageBreak())
-        return story
+        lead = ("Only needed if you break the header out into jumper wires - the HAT itself needs none."
+                if self.has_socket else "Use these colours for the eight module wires so nothing gets crossed.")
+        return [
+            CondPageBreak(80 * mm),
+            SectionHead(5, "Wiring and wire colours"),
+            Paragraph(lead, st["body"]),
+            t,
+            Spacer(1, 4 * mm),
+            self._callout("heads", "Golden rules", [f"-  {esc(r)}" for r in rules]),
+        ]
 
-    # ── 6. Firmware Architecture ─────────────────────────────────
+    # ── 6. Firmware ──────────────────────────────────────────────
+    def _design_firmware(self):
+        """The generic firmware framework narrowed to the modules this design actually selects."""
+        fw = self.fw
+        mods = set(self.pinout.get("selected_modules") or [])
+        if not mods:
+            return fw
+        has_buttons = bool(self.spec.get("button_positions_mm")) or "tactile_button" in mods
+        has_joystick = (self.spec.get("joystick_diameter_mm", 0) or 0) > 0 or "analog_joystick_mcp3008" in mods
+        adc_joystick = "analog_joystick_mcp3008" in mods   # the Waveshare HAT's joystick is 5 digital GPIO lines
+        by_module = {
+            "display_st7789": "waveshare_lcd_hat_st7789",
+            "backlight_pwm": "waveshare_lcd_hat_st7789",
+            "display_ssd1306": "i2c_oled_ssd1306",
+            "imu_mpu6050": "imu_mpu6050",
+            "audio_pwm": "audio_jack_3_5mm",
+            "neopixel": "neopixel_ws2812b",
+            "sd_card": "microsd_spi",
+            "battery_monitor": "lipo_tp4056",
+        }
+        keep = {"power_rails", "gpio", "event_bus", "application"}
+        keep |= {d for d, m in by_module.items() if m in mods}
+        if has_buttons or has_joystick:
+            keep.add("buttons")
+        if adc_joystick:
+            keep.add("joystick_adc")
+        # bus drivers only when a kept driver needs them
+        deps = fw.get("driver_deps", {})
+        for d in list(keep - {"event_bus", "application"}):   # event_bus lists every possible driver
+            keep |= set(deps.get(d, []))
+        order = [d for d in fw.get("driver_load_order", []) if d in keep]
+
+        tasks = []
+        for t in fw.get("scheduler", {}).get("tasks", []):
+            n = t["name"]
+            if n == "input_poll_task":
+                if not (has_buttons or has_joystick):
+                    continue
+                t = dict(t, description="Read GPIO keys" + (" + MCP3008 joystick ADC" if adc_joystick
+                                                              else " + 5-way joystick (GPIO)") + "; emit events")
+            elif n == "battery_task" and "lipo_tp4056" not in mods:
+                continue
+            elif n == "imu_task" and "imu_mpu6050" not in mods:
+                continue
+            tasks.append(t)
+
+        events = dict(fw.get("event_types", {}))
+        for ev, ok in (("ButtonPressed", has_buttons or has_joystick), ("ButtonReleased", has_buttons or has_joystick),
+                       ("JoystickMoved", has_joystick), ("BatteryUpdate", "lipo_tp4056" in mods),
+                       ("IMUData", "imu_mpu6050" in mods), ("AudioPlay", "audio_jack_3_5mm" in mods),
+                       ("NeopixelSet", "neopixel_ws2812b" in mods)):
+            if not ok:
+                events.pop(ev, None)
+
+        out = dict(fw)
+        out["driver_load_order"] = order
+        out["scheduler"] = dict(fw.get("scheduler", {}), tasks=tasks)
+        out["event_types"] = events
+        return out
+
     def _section_firmware(self):
         st = self.st
-        fw = self.fw
-        story = [Paragraph("6. Firmware Architecture & Boot Sequence", st["h1"])]
+        fw = self._design_firmware()
+        story = [CondPageBreak(80 * mm), SectionHead(6, "Firmware")]
+
+        if "SPI" in str(self.spec.get("interface", "")).upper():
+            story.append(Paragraph("First, switch on the SPI bus on Raspberry Pi OS and check it is there:",
+                                   st["body"]))
+            story.append(Terminal([
+                "sudo raspi-config        # Interface Options -> SPI -> Enable",
+                "sudo reboot",
+                "ls /dev/spidev*          # expect /dev/spidev0.0 and /dev/spidev0.1",
+                "pinout                   # prints this board's header map",
+            ]))
+            story.append(Spacer(1, 3 * mm))
 
         story.append(Paragraph(
-            "The firmware uses a <b>cooperative asyncio</b> scheduler on a single thread. "
-            "All hardware initialisation follows a strict 11-phase boot sequence. "
-            "Inter-module communication occurs exclusively through a typed "
-            "<b>EventBus</b> — no direct driver-to-driver function calls after boot completes.",
-            st["body"]
-        ))
+            "The firmware runs a <b>cooperative asyncio</b> scheduler on one thread. Hardware comes up in a fixed "
+            "boot sequence, and modules talk only through a typed <b>EventBus</b>, so no driver calls another "
+            "directly after boot.", st["body"]))
 
-        # Boot phases
-        story.append(Paragraph("Boot Sequence", st["h2"]))
-        rows = [["Phase","Name","Delay","Gate"]]
-        for p in fw.get("boot_phases",[]):
-            rows.append([
-                str(p["phase"]),
-                p["name"],
-                f"{p['delay_ms']}ms",
-                p["gate"][:48],
-            ])
-        t = Table(rows, colWidths=[12*mm,50*mm,15*mm,INNER_W-77*mm])
-        t.setStyle(dark_table_style())
-        story.append(t)
-        story.append(Spacer(1,3*mm))
+        story += self._h2("Boot sequence")
+        rows = [["Phase", "Name", "Delay", "Gate"]]
+        sel = set(self.pinout.get("selected_modules") or [])
+        absent = {}
+        if sel:   # phases for hardware this design does not have stay numbered but are marked n/a
+            if "lipo_tp4056" not in sel:
+                absent["BATTERY_MONITOR_START"] = "n/a - no battery in this design"
+            if not sel & {"i2c_oled_ssd1306", "imu_mpu6050", "microsd_spi", "neopixel_ws2812b", "audio_jack_3_5mm"}:
+                absent["SECONDARY_PERIPHERAL_INIT"] = "n/a - no secondary peripherals"
+        for p in fw.get("boot_phases", []):
+            na = absent.get(p["name"])
+            rows.append([str(p["phase"]), p["name"], "-" if na else f"{p['delay_ms']} ms", na or p["gate"]])
+        story.append(self._table(rows, [14 * mm, 56 * mm, 18 * mm, INNER_W - 88 * mm],
+                                 align_center_cols=(0,)))
 
-        # Driver load order
-        story.append(Paragraph("Driver Load Order (Topological)", st["h2"]))
-        order = fw.get("driver_load_order",[])
-        order_text = "  →  ".join(order)
-        story.append(Paragraph(order_text, st["mono_sm"]))
-        story.append(Spacer(1,3*mm))
+        story += self._h2("Driver load order")
+        order = fw.get("driver_load_order", [])
+        story.append(Paragraph(esc("  ->  ".join(order)), st["mono"]))
 
-        # Scheduler tasks
-        story.append(Paragraph("Cooperative Task Scheduler", st["h2"]))
-        sched = fw.get("scheduler",{})
-        rows2 = [["Task","Interval","Priority","CPU Budget","Description"]]
-        for t_data in sched.get("tasks",[]):
-            rows2.append([
-                t_data["name"],
-                f"{t_data['interval_ms']}ms",
-                t_data["priority"],
-                f"{t_data['cpu_budget_pct']}%",
-                t_data["description"][:40],
-            ])
-        t2 = Table(rows2,
-                   colWidths=[40*mm,16*mm,16*mm,16*mm,INNER_W-88*mm])
-        t2.setStyle(dark_table_style())
-        story.append(t2)
-        story.append(Spacer(1,3*mm))
+        story += self._h2("Task scheduler")
+        rows2 = [["Task", "Interval", "Priority", "CPU", "What it does"]]
+        for t in fw.get("scheduler", {}).get("tasks", []):
+            rows2.append([t["name"], f"{t['interval_ms']} ms", t["priority"], f"{t['cpu_budget_pct']} %",
+                          t["description"]])
+        story.append(self._table(rows2, [40 * mm, 18 * mm, 18 * mm, 14 * mm, INNER_W - 90 * mm]))
 
-        # EventBus events
-        story.append(Paragraph("EventBus Message Types", st["h2"]))
-        rows3 = [["Event Type","Fields"]]
-        for ev, data in fw.get("event_types",{}).items():
-            rows3.append([ev, ", ".join(data["fields"]) if data["fields"] else "—"])
-        t3 = Table(rows3, colWidths=[40*mm, INNER_W-40*mm])
-        t3.setStyle(dark_table_style())
-        story.append(t3)
-
-        story.append(PageBreak())
+        story += self._h2("EventBus messages")
+        rows3 = [["Event", "Fields"]]
+        for ev, data in fw.get("event_types", {}).items():
+            rows3.append([ev, ", ".join(data["fields"]) if data["fields"] else "-"])
+        story.append(self._table(rows3, [42 * mm, INNER_W - 42 * mm], bold_first_col=True))
         return story
 
-    # ── 7. Assembly Guide ────────────────────────────────────────
+    # ── 7. Assembly ──────────────────────────────────────────────
     def _section_assembly(self):
         st = self.st
-        a  = self.asm
-        story = [Paragraph("7. Assembly Guide & Bill of Materials", st["h1"])]
+        a = self.asm
+        story = [CondPageBreak(90 * mm), SectionHead(7, "Assembly guide")]
 
-        # Hardware BOM
-        story.append(Paragraph("Hardware BOM", st["h2"]))
-        fas  = a.get("bom_hardware",{}).get("fasteners",{})
-        ws   = a.get("bom_hardware",{}).get("waveshare_hat",{})
-        rows = [["Item","Qty","Purpose"]]
-        for d in list(fas.values()) + list(ws.values()):
-            rows.append([
-                d.get("description","")[:45],
-                str(d.get("qty","—")),
-                d.get("purpose","")[:40],
-            ])
-        t = Table(rows, colWidths=[68*mm,12*mm,INNER_W-80*mm])
-        t.setStyle(dark_table_style())
-        story.append(t)
-        story.append(Spacer(1,3*mm))
+        story += self._h2("Parts list")
+        bom = a.get("bom_hardware", {})
+        rows = [["Item", "Qty", "Purpose"]]
+        for group in ("fasteners", "waveshare_hat"):
+            for key, d in (bom.get(group, {}) or {}).items():
+                rows.append([d.get("description") or key.replace("_", " "), str(d.get("qty", "-")),
+                             d.get("purpose", "")])
+        story.append(self._table(rows, [70 * mm, 12 * mm, INNER_W - 82 * mm], align_center_cols=(1,)))
 
-        # Filament BOM
-        story.append(Paragraph("Filament & Print Cost Estimate", st["h2"]))
-        fil = a.get("bom_filament",{})
-        rows2 = [
-            ["Metric","Value"],
-            ["Estimated Volume",   f"{fil.get('estimated_volume_cm3',0)} cm³"],
-            ["Estimated Mass",     f"{fil.get('estimated_mass_g',0)} g"],
-            ["Material",          fil.get("recommended_material","PETG")],
-            ["Estimated Cost",    f"${fil.get('estimated_cost_usd',0)} USD"],
-            ["Estimated Print Time",f"{fil.get('estimated_print_hours',0)} hours"],
-        ]
-        t2 = Table(rows2, colWidths=[50*mm, INNER_W-50*mm])
-        t2.setStyle(dark_table_style())
-        story.append(t2)
-        story.append(Spacer(1,3*mm))
+        story += self._h2("Filament and print time")
+        fil = a.get("bom_filament", {})
+        story.append(self._chips([
+            ("Volume", f"{fil.get('estimated_volume_cm3', 0)} cm3"),
+            ("Mass", f"{fil.get('estimated_mass_g', 0)} g"),
+            ("Material", fil.get("recommended_material", "PETG")),
+            ("Cost", f"${fil.get('estimated_cost_usd', 0)}"),
+            ("Print time", f"{fil.get('estimated_print_hours', 0)} h"),
+        ]))
 
-        # Assembly steps
-        story.append(Paragraph("Step-by-Step Assembly", st["h2"]))
-        for step in a.get("assembly_steps",[]):
-            story.append(Paragraph(
-                f"<b>Step {step['step']}: {step['title']}</b>",
-                st["h3"]
-            ))
-            story.append(Paragraph(step["detail"], st["body"]))
+        exploded = self._image("exploded", INNER_W - 12 * mm, 80 * mm)
+        if exploded is not None:
+            story.append(Spacer(1, 4 * mm))
+            story.append(self._photo_card(exploded, "Exploded view - parts in the order they go together"))
 
-        story.append(PageBreak())
+        story += self._h2("Step by step")
+        for step in a.get("assembly_steps", []):
+            body = [Paragraph(esc(step["title"]), st["step_t"]), Spacer(1, 1 * mm),
+                    Paragraph(esc(step["detail"]), st["step"])]
+            t = Table([[Chip(step["step"]), body]], colWidths=[13 * mm, INNER_W - 13 * mm])
+            t.setStyle(TableStyle([
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("BACKGROUND", (0, 0), (-1, -1), T.TINT),
+                ("BOX", (0, 0), (-1, -1), 0.5, T.RULE),
+                ("LEFTPADDING", (0, 0), (0, 0), 6), ("RIGHTPADDING", (0, 0), (0, 0), 0),
+                ("LEFTPADDING", (1, 0), (1, 0), 4), ("RIGHTPADDING", (1, 0), (1, 0), 8),
+                ("TOPPADDING", (0, 0), (-1, -1), 6), ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+            ]))
+            story.append(t)
+            story.append(Spacer(1, 2.2 * mm))
         return story
 
     # ── 8. Print Settings ────────────────────────────────────────
     def _section_print_settings(self):
         st = self.st
-        a  = self.asm
-        story = [Paragraph("8. 3D Print Settings", st["h1"])]
-        for part, settings in a.get("print_settings",{}).items():
-            story.append(Paragraph(part.replace("_"," ").title(), st["h2"]))
-            rows = [["Parameter","Value"]]
-            for k, v in settings.items():
-                rows.append([k.replace("_"," "), str(v)])
-            t = Table(rows, colWidths=[50*mm, INNER_W-50*mm])
-            t.setStyle(dark_table_style())
-            story.append(t)
-            story.append(Spacer(1,2*mm))
-        story.append(PageBreak())
+        a = self.asm
+        story = [CondPageBreak(70 * mm), SectionHead(8, "3D print settings")]
+        for part, settings in a.get("print_settings", {}).items():
+            items = [(k.replace("_", " "), str(v)) for k, v in settings.items()]
+            mid = (len(items) + 1) // 2
+            left, right = items[:mid], items[mid:]
+            rows = [["Parameter", "Value", "Parameter", "Value"]]
+            for i in range(mid):
+                l = left[i]
+                r = right[i] if i < len(right) else ("", "")
+                rows.append([l[0], l[1], r[0], r[1]])
+            t = self._table(rows, [INNER_W * 0.2, INNER_W * 0.3, INNER_W * 0.2, INNER_W * 0.3])
+            story.append(KeepTogether([Paragraph(esc(part.replace("_", " ").title()), st["h2"]), t,
+                                       Spacer(1, 1 * mm)]))
         return story
 
-    # ── 9. Safety Checklist ──────────────────────────────────────
+    # ── 9. Safety ────────────────────────────────────────────────
     def _section_safety(self):
         st = self.st
-        p  = self.pinout
-        story = [Paragraph("9. Safety Checklist", st["h1"])]
-        story.append(Paragraph(
-            "Complete each item before powering on the assembled device.",
-            st["body"]
-        ))
-        for item in p.get("safety_checklist",[]):
-            icon = "⚠" if item["status"]=="critical" else "□"
-            style = st["warn"] if item["status"]=="critical" else st["body"]
-            story.append(Paragraph(f"{icon}  {item['check']}", style))
+        p = self.pinout
+        story = [CondPageBreak(90 * mm), SectionHead(9, "Safety checklist"),
+                 Paragraph("Tick every box before you power on the assembled device. "
+                           "Red boxes are critical.", st["body"])]
+        rows = []
+        for item in p.get("safety_checklist", []):
+            crit = item["status"] == "critical"
+            rows.append([CheckBox(crit), Paragraph(esc(item["check"]),
+                                                   st["cell_b"] if crit else st["cell"])])
+        if rows:
+            t = Table(rows, colWidths=[9 * mm, INNER_W - 9 * mm])
+            t.setStyle(TableStyle([
+                ("LINEBELOW", (0, 0), (-1, -1), 0.4, T.RULE),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+                ("LEFTPADDING", (0, 0), (0, -1), 4),
+            ]))
+            story.append(t)
+        story.append(Spacer(1, 4 * mm))
 
-        # Conflicts
-        conflicts = p.get("conflicts",[])
+        conflicts = p.get("conflicts", [])
         if conflicts:
-            story.append(Paragraph("⚠ GPIO Conflicts Detected:", st["warn"]))
-            for c in conflicts:
-                story.append(Paragraph(
-                    f"  GPIO {c['gpio_key']} (BCM {c['bcm']}, Phys P{c['phys_pin']}): "
-                    f"{c['note']}",
-                    st["warn"]
-                ))
+            story.append(self._callout("heads", "GPIO conflicts detected", [
+                esc(f"GPIO {c['gpio_key']} (BCM {c['bcm']}, pin {c['phys_pin']}): {c['note']}")
+                for c in conflicts]))
         else:
-            story.append(Paragraph("✓ No GPIO conflicts detected.", st["safe"]))
+            story.append(self._callout("need", "No GPIO conflicts",
+                                       ["No two modules in this design claim the same pin."]))
 
-        # Power budget
-        pb = p.get("power_budget",{})
-        story.append(Spacer(1,3*mm))
-        story.append(Paragraph("Power Budget Summary:", st["h2"]))
+        pb = p.get("power_budget", {})
         rows = [
-            ["Item","Value"],
-            ["Host board TDP",     f"{pb.get('host_tdp_ma',0)} mA"],
-            ["All modules total",  f"{pb.get('modules_total_ma',0)} mA"],
-            ["Grand total",        f"{pb.get('grand_total_ma',0)} mA = {pb.get('grand_total_w',0)} W"],
-            ["Recommended PSU",    f"{pb.get('recommended_psu_a',0)} A @ 5V (30% headroom)"],
+            ["Item", "Value"],
+            ["Host board", f"{pb.get('host_tdp_ma', 0)} mA"],
+            ["All modules", f"{pb.get('modules_total_ma', 0)} mA"],
+            ["Grand total", f"{pb.get('grand_total_ma', 0)} mA  =  {pb.get('grand_total_w', 0)} W"],
+            ["Recommended supply", f"{pb.get('recommended_psu_a', 0)} A at 5 V (30 % headroom)"],
         ]
-        t = Table(rows, colWidths=[50*mm, INNER_W-50*mm])
-        t.setStyle(dark_table_style())
-        story.append(t)
-
-        story.append(PageBreak())
+        story.append(KeepTogether([Paragraph("Power budget", st["h2"]),
+                                   self._table(rows, [50 * mm, INNER_W - 50 * mm], bold_first_col=True)]))
         return story
 
     # ── 10. Signature ────────────────────────────────────────────
     def _section_signature(self):
         st = self.st
-        rows = [
-            ["Field",""],
-            ["Device Name:",     "___________________________________"],
-            ["Designer:",        "___________________________________"],
-            ["Date:",            "___________________________________"],
-            ["Revision:",        "___________________________________"],
-            ["Print Material:",  "___________________________________"],
-            ["Host Board:",      "___________________________________"],
-            ["Notes:",""],
-            ["",""],
-            ["",""],
-            ["",""],
-            ["Approved By:",     "___________________________________"],
-            ["Signature:",       "___________________________________"],
-        ]
-        t = Table(rows, colWidths=[45*mm, INNER_W-45*mm])
+        fields = ["Device name", "Designer", "Date", "Revision", "Print material", "Host board",
+                  "Notes", "", "", "Approved by", "Signature"]
+        rows = [[Paragraph(esc(f), st["cell_b"]), ""] for f in fields]
+        t = Table(rows, colWidths=[40 * mm, INNER_W - 40 * mm], rowHeights=[9 * mm] * len(rows))
         t.setStyle(TableStyle([
-            ("TEXTCOLOR",   (0,0),(-1,-1), C_TEXT),
-            ("FONTNAME",    (0,0),(-1,-1), "Helvetica"),
-            ("FONTSIZE",    (0,0),(-1,-1), 9),
-            ("GRID",        (0,0),(-1,-1), 0.3, C_BORDER),
-            ("ROWBACKGROUNDS",(0,0),(-1,-1),[C_SURFACE, C_CARD]),
-            ("LEFTPADDING",  (0,0),(-1,-1), 5),
-            ("TOPPADDING",   (0,0),(-1,-1), 5),
-            ("BOTTOMPADDING",(0,0),(-1,-1), 5),
-            ("BACKGROUND",   (0,0),(-1,0), C_BG),
-            ("TEXTCOLOR",    (0,0),(-1,0), C_ACCENT),
-            ("FONTNAME",     (0,0),(-1,0), "Helvetica-Bold"),
+            ("LINEBELOW", (1, 0), (1, -1), 0.6, T.PCB),
+            ("VALIGN", (0, 0), (-1, -1), "BOTTOM"),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
         ]))
         return [
-            Paragraph("10. Notes & Sign-Off", st["h1"]),
-            Paragraph(
-                "Complete this section before archiving or sending the design to production.",
-                st["body"]
-            ),
+            CondPageBreak(130 * mm),
+            SectionHead(10, "Notes and sign-off"),
+            Paragraph("Fill this in before you archive the design or send it to a printer.", st["body"]),
             t,
-            Spacer(1,8*mm),
-            Paragraph(
-                "Generated by Handheld 3D Shell Builder  |  "
-                f"{datetime.now().strftime('%Y-%m-%d %H:%M')}",
-                st["note"]
-            ),
+            Spacer(1, 8 * mm),
+            Paragraph(f"Generated by Puromo  -  {datetime.now().strftime('%Y-%m-%d %H:%M')}", st["note"]),
         ]

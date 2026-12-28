@@ -302,6 +302,14 @@ class AssemblySpecGenerator:
 
     def _hardware_bom(self) -> dict:
         boss_count = len(self.geom.get("mounting_bosses", []))
+        hat_bom = dict(WAVESHARE_HAT_BOM)
+        if not self.spec.get("gpio_cols", 20):    # cabled module: no 40-pin stacking header
+            hat_bom.pop("GPIO_header_40pin", None)
+            hat_bom["jumper_wires_8"] = {
+                "description": "Female-to-female jumper wires",
+                "qty":         8,
+                "purpose":     "Module 8-pin header to the Raspberry Pi header",
+            }
         return {
             "fasteners": {
                 "M2.5_screws_6mm": {
@@ -315,7 +323,7 @@ class AssemblySpecGenerator:
                     "tool":    "Soldering iron or heat-set tool at 200°C",
                 },
             },
-            "waveshare_hat": WAVESHARE_HAT_BOM,
+            "waveshare_hat": hat_bom,
             "display_mount": {
                 "adhesive":  ADHESIVE_OPTIONS[0],
                 "alternate": ADHESIVE_OPTIONS[2],
@@ -351,7 +359,7 @@ class AssemblySpecGenerator:
         }
 
     def _assembly_steps(self) -> list:
-        return [
+        steps = [
             {
                 "step": 1,
                 "title": "Prepare printed parts",
@@ -432,6 +440,32 @@ class AssemblySpecGenerator:
                 ),
             },
         ]
+        # Boards without keys / joystick (e.g. the 2inch LCD Module) have no caps to fit or test
+        has_keys = bool(self.spec.get("button_positions_mm"))
+        has_joy  = (self.spec.get("joystick_diameter_mm", 0) or 0) > 0
+        if not has_keys:
+            steps = [st for st in steps if st["title"] != "Install button caps"]
+            for n, st in enumerate(steps, 1):
+                st["step"] = n
+        # The 2inch LCD Module has no 40-pin socket: it is wired to the Pi, not plugged on
+        if not self.spec.get("gpio_cols", 20):
+            for st in steps:
+                if st["title"].startswith("Attach Waveshare"):
+                    st["title"] = "Mount the display module and wire it"
+                    st["detail"] = (
+                        "Secure the module on the standoffs with M2.5 × 4mm screws through its "
+                        "mounting holes. It has no 40-pin socket: connect its 8-pin header to the "
+                        "Raspberry Pi header with jumper wires as listed in the pinout section. "
+                        "Check every wire against the table before powering on. "
+                        "Verify display orientation before closing."
+                    )
+        for st in steps:
+            if st["title"] == "Power-on and test":
+                what = ["display initialises"] + (["buttons register"] if has_keys else []) \
+                       + (["joystick responds"] if has_joy else [])
+                st["detail"] = st["detail"].replace(
+                    "display initialises, buttons register, joystick responds.", ", ".join(what) + ".")
+        return steps
 
     def _print_settings(self) -> dict:
         return {
