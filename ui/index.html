@@ -328,6 +328,16 @@ table.dt tr:hover td{background:rgba(79,142,247,.04)}
 <div id="t-print" class="tab-pane" style="display:none">
   <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
 
+    <div class="card" style="grid-column:1/-1;border:2px solid var(--accent)">
+      <h3>Final Review — Before You Create</h3>
+      <p style="font-size:.85rem;line-height:1.7">
+      1. <b>Look at the blown-up final product</b> in Dimensions (exploded view: lid, HAT, Pi, shell bottom).<br>
+      2. <b>Choose your printer</b> below — the package is named and profiled for it.<br>
+      3. <b>What gets sent where:</b> Puromo creates <b>STL</b> files (the shell shape) → you open them in <b>Orca-Flashforge</b> and slice → Orca exports <b>.gcode</b> (printer instructions) → that .gcode goes to the printer by LAN or USB. The STL zip never goes to the printer, and FlashCloud is not needed.</p>
+      <label><input type="checkbox" id="print-confirm"> I reviewed the exploded product and my printer choice — create the package</label>
+      <div class="btn-row"><button class="btn btn-secondary" onclick="showStage(2)">👁 View exploded product</button></div>
+    </div>
+
     <div class="card" style="grid-column:1/-1">
       <h3>Supported 3D Printers</h3>
       <div id="printer-catalogue"></div>
@@ -1730,6 +1740,7 @@ async function discoverPrinters() {
 }
 
 async function createPrintPackage() {
+  if(!document.getElementById('print-confirm')?.checked){alert('Review the exploded product, choose your printer, then tick the confirm box first.');return;}
   const key = document.getElementById('pkg-printer-key').value;
   statusBusy('Creating print package…');
   // Gather STL files from output listing
@@ -1788,6 +1799,7 @@ async function refreshPrintFileList() {
 }
 
 async function uploadAndPrint() {
+  if(!document.getElementById('print-confirm')?.checked){alert('Tick the confirm box in Final Review first.');return;}
   const key      = document.getElementById('print-printer-key').value;
   const host     = document.getElementById('print-host').value;
   const filename = document.getElementById('print-file-select').value;
