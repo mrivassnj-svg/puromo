@@ -42,7 +42,7 @@ PRINTER_CATALOGUE = {
         "max_temp_c": 280,
         "bed_temp_c": 110,
         "protocol":  "FlashForge HTTP API + FlashCloud",
-        "api_port":  8899,
+        "api_port":  8765,
         "lan_discovery": "mDNS (_flashforge._tcp)",
         "file_formats": ["GX", "G", "GCODE"],
         "slicer":    "FlashPrint 5 / OrcaSlicer",
