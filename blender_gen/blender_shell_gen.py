@@ -619,20 +619,29 @@ def build_shell_lid(geom: dict, col) -> "bpy.types.Object":
                 bm_s.verts.new((SW + snap_deep, py + snap_w/2, lid_z + snap_h - snap_lip)),
             ]
 
+        # Sink the wall-side face 0.5 mm into the lid so the union fuses the
+        # tab into ONE shell (a face-touching tab is a separate shell, which
+        # slicers treat as an overlapping body).
+        inx, iny = {"front": (0, 1), "back": (0, -1),
+                    "left": (1, 0), "right": (-1, 0)}[edge]
+        for v in verts[:4]:
+            v.co.x += inx * mm(0.5)
+            v.co.y += iny * mm(0.5)
+
         # Connect faces (wedge prism: 3 quads + 2 triangle end-caps)
         bm_s.faces.new([verts[0], verts[1], verts[2], verts[3]])   # back wall (rect)
         bm_s.faces.new([verts[0], verts[4], verts[5], verts[1]])   # ramp/undercut face
         bm_s.faces.new([verts[3], verts[2], verts[5], verts[4]])   # undercut top face
         bm_s.faces.new([verts[0], verts[3], verts[4]])              # left tri cap
         bm_s.faces.new([verts[1], verts[5], verts[2]])              # right tri cap
+        bmesh.ops.recalc_face_normals(bm_s, faces=bm_s.faces[:])
 
         s_mesh = bpy.data.meshes.new("snap_mesh")
         s_obj  = bpy.data.objects.new("Snap_Temp", s_mesh)
         link_to_col(s_obj, col)
         bm_s.to_mesh(s_mesh)
         bm_s.free()
-        join_objects(obj, s_obj)
-        _cleanup_mesh(obj)
+        bool_cut(obj, s_obj, operation="UNION")
 
     apply_smooth_and_edge_split(obj, angle_deg=35.0)
     return obj
