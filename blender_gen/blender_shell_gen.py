@@ -896,8 +896,8 @@ def build_pcb_assembly(spec: dict, geom: dict, z_offset: float, col) -> list:
     """
     objs = []
 
-    BW = mm(spec["board_width_mm"])
-    BH = mm(spec["board_height_mm"])
+    BW = mm(spec.get("board_width_mm",65.0))
+    BH = mm(spec.get("board_height_mm",30.2))
     BT = mm(spec.get("board_thickness_mm", 1.6))
 
     # ── Material palette ───────────────────────────────────────────────────────
