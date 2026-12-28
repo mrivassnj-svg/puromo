@@ -351,7 +351,7 @@ class AssemblySpecGenerator:
         }
 
     def _assembly_steps(self) -> list:
-        return [
+        steps = [
             {
                 "step": 1,
                 "title": "Prepare printed parts",
@@ -432,6 +432,20 @@ class AssemblySpecGenerator:
                 ),
             },
         ]
+        # Boards without keys / joystick (e.g. the 2inch LCD Module) have no caps to fit or test
+        has_keys = bool(self.spec.get("button_positions_mm"))
+        has_joy  = (self.spec.get("joystick_diameter_mm", 0) or 0) > 0
+        if not has_keys:
+            steps = [st for st in steps if st["title"] != "Install button caps"]
+            for n, st in enumerate(steps, 1):
+                st["step"] = n
+        for st in steps:
+            if st["title"] == "Power-on and test":
+                what = ["display initialises"] + (["buttons register"] if has_keys else []) \
+                       + (["joystick responds"] if has_joy else [])
+                st["detail"] = st["detail"].replace(
+                    "display initialises, buttons register, joystick responds.", ", ".join(what) + ".")
+        return steps
 
     def _print_settings(self) -> dict:
         return {

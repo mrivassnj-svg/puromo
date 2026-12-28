@@ -87,7 +87,7 @@ echo "✓ Output directories ready"
 
 echo ""
 echo "═══════════════════════════════════════════════"
-echo "  Starting server on http://0.0.0.0:${PORT}"
+echo "  Starting server on http://127.0.0.1:${PORT} (this machine only)"
 echo "  Open in browser: http://localhost:${PORT}"
 echo "═══════════════════════════════════════════════"
 echo ""

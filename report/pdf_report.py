@@ -659,16 +659,83 @@ class PDFReportGenerator:
             "NeoPixel/WS2812B: add 300–500Ω on data line; 1000µF cap across 5V/GND at strip.",
             "Battery: NEVER connect backwards. Always use a battery with a protection PCB.",
         ]
+        sel = set(self.pinout.get("selected_modules") or [])
+        if sel:   # keep only the rules for hardware this design actually has
+            if not sel & {"i2c_oled_ssd1306", "imu_mpu6050"}:
+                rules = [r for r in rules if not r.startswith("I2C pull-up")]
+            if "neopixel_ws2812b" not in sel:
+                rules = [r for r in rules if not r.startswith("NeoPixel")]
+            if "lipo_tp4056" not in sel:
+                rules = [r for r in rules if not r.startswith("Battery")]
         for r in rules:
             story.append(Paragraph(f"⚠  {r}", st["warn"]))
 
         story.append(PageBreak())
         return story
 
+    def _design_firmware(self):
+        """The generic firmware framework narrowed to the modules this design actually selects."""
+        fw = self.fw
+        mods = set(self.pinout.get("selected_modules") or [])
+        if not mods:
+            return fw
+        has_buttons  = bool(self.spec.get("button_positions_mm")) or "tactile_button" in mods
+        has_joystick = (self.spec.get("joystick_diameter_mm", 0) or 0) > 0 or "analog_joystick_mcp3008" in mods
+        adc_joystick = "analog_joystick_mcp3008" in mods   # the Waveshare HAT's joystick is 5 digital GPIO lines
+        by_module = {
+            "display_st7789":  "waveshare_lcd_hat_st7789",
+            "backlight_pwm":   "waveshare_lcd_hat_st7789",
+            "display_ssd1306": "i2c_oled_ssd1306",
+            "imu_mpu6050":     "imu_mpu6050",
+            "audio_pwm":       "audio_jack_3_5mm",
+            "neopixel":        "neopixel_ws2812b",
+            "sd_card":         "microsd_spi",
+            "battery_monitor": "lipo_tp4056",
+        }
+        keep = {"power_rails", "gpio", "event_bus", "application"}
+        keep |= {d for d, m in by_module.items() if m in mods}
+        if has_buttons or has_joystick:
+            keep.add("buttons")
+        if adc_joystick:
+            keep.add("joystick_adc")
+        # bus drivers only when a kept driver needs them
+        deps = fw.get("driver_deps", {})
+        for d in list(keep - {"event_bus", "application"}):   # event_bus lists every possible driver
+            keep |= set(deps.get(d, []))
+        order = [d for d in fw.get("driver_load_order", []) if d in keep]
+
+        tasks = []
+        for t in fw.get("scheduler", {}).get("tasks", []):
+            n = t["name"]
+            if n == "input_poll_task":
+                if not (has_buttons or has_joystick):
+                    continue
+                t = dict(t, description="Read GPIO keys" + (" + MCP3008 joystick ADC" if adc_joystick
+                                                              else " + 5-way joystick (GPIO)") + "; emit events")
+            elif n == "battery_task" and "lipo_tp4056" not in mods:
+                continue
+            elif n == "imu_task" and "imu_mpu6050" not in mods:
+                continue
+            tasks.append(t)
+
+        events = dict(fw.get("event_types", {}))
+        for ev, ok in (("ButtonPressed", has_buttons or has_joystick), ("ButtonReleased", has_buttons or has_joystick),
+                       ("JoystickMoved", has_joystick), ("BatteryUpdate", "lipo_tp4056" in mods),
+                       ("IMUData", "imu_mpu6050" in mods), ("AudioPlay", "audio_jack_3_5mm" in mods),
+                       ("NeopixelSet", "neopixel_ws2812b" in mods)):
+            if not ok:
+                events.pop(ev, None)
+
+        out = dict(fw)
+        out["driver_load_order"] = order
+        out["scheduler"] = dict(fw.get("scheduler", {}), tasks=tasks)
+        out["event_types"] = events
+        return out
+
     # ── 6. Firmware Architecture ─────────────────────────────────
     def _section_firmware(self):
         st = self.st
-        fw = self.fw
+        fw = self._design_firmware()
         story = [Paragraph("6. Firmware Architecture & Boot Sequence", st["h1"])]
 
         story.append(Paragraph(
@@ -682,12 +749,20 @@ class PDFReportGenerator:
         # Boot phases
         story.append(Paragraph("Boot Sequence", st["h2"]))
         rows = [["Phase","Name","Delay","Gate"]]
+        sel = set(self.pinout.get("selected_modules") or [])
+        absent = {}
+        if sel:   # phases for hardware this design does not have stay numbered but are marked n/a
+            if "lipo_tp4056" not in sel:
+                absent["BATTERY_MONITOR_START"] = "n/a - no battery in this design"
+            if not sel & {"i2c_oled_ssd1306", "imu_mpu6050", "microsd_spi", "neopixel_ws2812b", "audio_jack_3_5mm"}:
+                absent["SECONDARY_PERIPHERAL_INIT"] = "n/a - no secondary peripherals"
         for p in fw.get("boot_phases",[]):
+            na = absent.get(p["name"])
             rows.append([
                 str(p["phase"]),
                 p["name"],
-                f"{p['delay_ms']}ms",
-                p["gate"][:48],
+                "—" if na else f"{p['delay_ms']}ms",
+                (na or p["gate"])[:48],
             ])
         t = Table(rows, colWidths=[12*mm,50*mm,15*mm,INNER_W-77*mm])
         t.setStyle(dark_table_style())
