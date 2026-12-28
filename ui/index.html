@@ -384,6 +384,8 @@ table.dt tr:hover td{background:rgba(79,142,247,.04)}
   </div>
 </div>
 
+<div id="status-bar"><div id="status-dot"></div><span id="status-msg">Ready</span></div>
+
 <!-- ── FILES ── -->
 <!-- ── FIRMWARE ── -->
 <script>
@@ -1274,7 +1276,7 @@ async function generate3D() {
     const r=await fetch(API+'/api/generate-3d',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({spec:currentSpec,model_name:document.getElementById('model-name').value})});
     const d=await r.json();
-    document.getElementById('log').textContent=JSON.stringify(d,null,2);
+    const logEl=document.getElementById('log'); if(logEl) logEl.textContent=JSON.stringify(d,null,2);
     if (d.status==='skipped') { statusOk('Stage 4 skipped: Blender not found'); return 'skipped'; }
     statusOk('Blender job queued — polling for PCB STL…');
     setTimeout(refreshFiles,5000);
@@ -1368,6 +1370,7 @@ async function refreshFiles() {
   const r=await fetch(API+'/api/outputs');
   const d=await r.json();
   const el=document.getElementById('file-list');
+  if(!el) return;
   if(!d.files.length){el.innerHTML='<span style="color:var(--muted);font-size:.8rem">No files yet.</span>';return;}
   el.innerHTML=d.files.map(f=>`
     <div style="display:flex;align-items:center;justify-content:space-between;background:var(--surface);border:1px solid var(--border);border-radius:5px;padding:8px 12px">
