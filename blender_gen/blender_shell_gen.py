@@ -804,6 +804,55 @@ def _add_box(name: str, x: float, y: float, z: float,
     return obj
 
 
+def _add_rounded_plate(name: str, x: float, y: float, z: float,
+                       w: float, d: float, h: float, r: float,
+                       material, col, segs: int = 6) -> "bpy.types.Object":
+    """Box w x d x h (BU) with the 4 vertical corners rounded to radius r (BU)."""
+    pts = []
+    for cx, cy, a0 in ((x + w - r, y + r, -90), (x + w - r, y + d - r, 0),
+                       (x + r, y + d - r, 90), (x + r, y + r, 180)):
+        for k in range(segs + 1):
+            a = math.radians(a0 + 90.0 * k / segs)
+            pts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
+    bm = bmesh.new()
+    lo = [bm.verts.new((px, py, z)) for px, py in pts]
+    hi = [bm.verts.new((px, py, z + h)) for px, py in pts]
+    n = len(pts)
+    bm.faces.new(lo[::-1])
+    bm.faces.new(hi)
+    for i in range(n):
+        j = (i + 1) % n
+        bm.faces.new((lo[i], lo[j], hi[j], hi[i]))
+    bm.normal_update()
+    mesh = bpy.data.meshes.new(name + "_mesh")
+    obj  = bpy.data.objects.new(name, mesh)
+    link_to_col(obj, col)
+    bm.to_mesh(mesh)
+    bm.free()
+    obj.data.materials.append(material)
+    return obj
+
+
+def _add_silkscreen(name: str, text: str, x: float, y: float, z: float,
+                    size: float, rot_deg: float, material, col) -> "bpy.types.Object":
+    """White silkscreen lettering (flat text mesh) centred on (x, y) at height z (BU)."""
+    cu = bpy.data.curves.new(name, "FONT")
+    cu.body = text
+    cu.size = size
+    cu.extrude = mm(0.01)
+    cu.align_x = "CENTER"
+    cu.align_y = "CENTER"
+    obj = bpy.data.objects.new(name, cu)
+    obj.location = (x, y, z)
+    obj.rotation_euler = (0, 0, math.radians(rot_deg))
+    link_to_col(obj, col)
+    set_active(obj)
+    bpy.ops.object.convert(target="MESH")
+    obj = bpy.context.view_layer.objects.active
+    obj.data.materials.append(material)
+    return obj
+
+
 def _add_cylinder(name: str, cx: float, cy: float, z_bot: float,
                   radius: float, height: float,
                   material, col,
@@ -881,10 +930,15 @@ def build_pcb_assembly(spec: dict, geom: dict, z_offset: float, col) -> list:
     m_gpio_body= _mat_hex("GPIO_Body",    "#0d0d14", metallic=0.0, roughness=0.70)    # header plastic
     m_gpio_pin = _mat_hex("GPIO_Pin",     "#c8a820", metallic=0.95, roughness=0.15)   # gold pins
     m_tin     = _mat_hex("PCB_Tin",        "#d8d8dc", metallic=0.9, roughness=0.30)   # white/silver plated hole ring
+    m_silk    = _mat_hex("PCB_Silk",       "#e8e8e8", metallic=0.0, roughness=0.80)   # silkscreen white
     m_hole_void= _mat_srgb("Hole_Void",    0.01, 0.01, 0.01, roughness=1.0)
 
     # ── 1. PCB substrate ──────────────────────────────────────────────────────
-    pcb = _add_box("PCB_Substrate", 0, 0, z_offset, BW, BH, BT, m_pcb, col)
+    corner_r = mm(spec.get("board_corner_radius_mm", 0) or 0)   # HAT standard: 3 mm
+    if corner_r > 0:
+        pcb = _add_rounded_plate("PCB_Substrate", 0, 0, z_offset, BW, BH, BT, corner_r, m_pcb, col)
+    else:
+        pcb = _add_box("PCB_Substrate", 0, 0, z_offset, BW, BH, BT, m_pcb, col)
     # Thin copper ground plane ring on top face — just the outline via inset box
     # (approximated by slightly lighter top face; keep mesh clean — no extra geo)
     objs.append(pcb)
@@ -898,7 +952,7 @@ def build_pcb_assembly(spec: dict, geom: dict, z_offset: float, col) -> list:
         DW     = mm(spec.get("display_width_mm",  23.4))
         DH     = mm(spec.get("display_height_mm", 23.4))
         # For portrait displays (height > width), dimensions stay as declared.
-        BEZEL  = mm(1.2)   # bezel frame width around active area
+        BEZEL  = mm(spec.get("display_bezel_mm") or 1.2)   # glass border around the active area
         MOD_H  = mm(1.6)   # display module thickness (metal shield + glass)
         SCR_H  = mm(0.8)   # screen glass thickness (sits on top of module body)
 
@@ -932,7 +986,8 @@ def build_pcb_assembly(spec: dict, geom: dict, z_offset: float, col) -> list:
         rw  = DH * 0.6   # ribbon width along the display edge
         rl  = mm(2.0)    # visible length
         rth = mm(0.3)    # ribbon thickness
-        r_x = disp_x + DW
+        # Flex edge is +x on the 1.3" HAT (key side); the 2inch module's flex is at the -x (pin) end
+        r_x = disp_x - rl if spec.get("display_flex_edge") == "-x" else disp_x + DW
         r_y = disp_y + (DH - rw) / 2
         ribbon = _add_box("Disp_Ribbon",
                           r_x, r_y, z_offset + BT,
@@ -1026,25 +1081,27 @@ def build_pcb_assembly(spec: dict, geom: dict, z_offset: float, col) -> list:
 
     # The 2x20 female socket is on the UNDERSIDE of a HAT (it plugs down onto the
     # Pi); nothing sits on the top face but the display and controls.
-    hdr = _add_box("GPIO_Header",
-                   H_X, H_Y, z_offset - H_H,
-                   H_W, H_D, H_H,
-                   m_gpio_body, col)
-    objs.append(hdr)
+    has_gpio = spec.get("gpio_cols", 20) != 0   # cabled modules (2inch LCD Module) have no 40-pin socket
+    if has_gpio:
+        hdr = _add_box("GPIO_Header",
+                       H_X, H_Y, z_offset - H_H,
+                       H_W, H_D, H_H,
+                       m_gpio_body, col)
+        objs.append(hdr)
 
-    # Pin rows (gold — 2 rows × 20 pins)
-    pin_pitch = mm(2.54)
-    pin_r     = mm(0.6)    # pin socket opening radius
-    for row in range(2):
-        for col_idx in range(20):
-            px = H_X + mm(1.27) + col_idx * pin_pitch
-            py = H_Y + mm(1.27) + row * pin_pitch
-            # Gold inner socket
-            pin = _add_cylinder(f"GPIO_Pin_{row}_{col_idx}",
-                                  px, py, z_offset - H_H + mm(0.5),
-                                  pin_r, H_H - mm(1.0),
-                                  m_gpio_pin, col)
-            objs.append(pin)
+        # Pin rows (gold — 2 rows × 20 pins)
+        pin_pitch = mm(2.54)
+        pin_r     = mm(0.6)    # pin socket opening radius
+        for row in range(2):
+            for col_idx in range(20):
+                px = H_X + mm(1.27) + col_idx * pin_pitch
+                py = H_Y + mm(1.27) + row * pin_pitch
+                # Gold inner socket
+                pin = _add_cylinder(f"GPIO_Pin_{row}_{col_idx}",
+                                      px, py, z_offset - H_H + mm(0.5),
+                                      pin_r, H_H - mm(1.0),
+                                      m_gpio_pin, col)
+                objs.append(pin)
 
     # ── 9. Mounting holes ────────────────────────────────────────────────────
     hole_r = mm(spec.get("mounting_hole_diameter_mm", 2.9) / 2)
@@ -1064,6 +1121,24 @@ def build_pcb_assembly(spec: dict, geom: dict, z_offset: float, col) -> list:
         bool_cut(pcb, make_cylinder_cutter("MH_Drill", mhx, mhy,
                                            z_offset - mm(0.1),
                                            hole_r, BT + mm(0.2), col))
+
+    # Plated through-hole pads (e.g. the 2inch module's 8-pin cable header, unpopulated)
+    pad_r = mm(0.5)
+    for pp in spec.get("through_hole_pads_mm", []):
+        px, py = mm(pp[0]), mm(pp[1])
+        ring = _add_cylinder(f"Pad_Ring_{pp[0]}_{pp[1]}", px, py, z_offset + BT - mm(0.05),
+                             pad_r + mm(0.45), mm(0.1), m_tin, col)
+        bool_cut(ring, make_cylinder_cutter("Pad_Ring_Cut", px, py, z_offset + BT - mm(0.2),
+                                            pad_r, mm(0.4), col))
+        objs.append(ring)
+        bool_cut(pcb, make_cylinder_cutter("Pad_Drill", px, py, z_offset - mm(0.1),
+                                           pad_r, BT + mm(0.2), col))
+
+    # Silkscreen lettering seen on the product photo (spec: silkscreen_text)
+    for k, st in enumerate(spec.get("silkscreen_text", [])):
+        objs.append(_add_silkscreen(f"Silk_{k}", st["text"], mm(st["x"]), mm(st["y"]),
+                                    z_offset + BT, mm(st["size"]), st.get("rot_deg", 0),
+                                    m_silk, col))
 
     print(f"[PCB]  Assembly: {len(objs)} objects ({spec.get('model','PCB')})")
     return objs

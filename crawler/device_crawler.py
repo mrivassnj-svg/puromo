@@ -197,6 +197,13 @@ WAVESHARE_LCD_HATS = {
         "board_height_mm": 30.2,  # Waveshare wiki: 65 x 30.2 mm
         "board_thickness_mm": 1.6,
         "pcb_color_hex": "#08448c",  # blue solder mask, sampled from the Waveshare product photo
+        "board_corner_radius_mm": 3.0,  # Raspberry Pi HAT mechanical spec; visible on the product photo
+        # Silkscreen on the product photo; positions photo-estimated (+-0.5 mm)
+        "silkscreen_text": [
+            {"text": "KEY1", "x": 54.5, "y": 25.0, "size": 1.3},
+            {"text": "KEY2", "x": 54.5, "y": 18.5, "size": 1.3},
+            {"text": "KEY3", "x": 54.5, "y": 12.0, "size": 1.3},
+        ],
         "display_diagonal_inch": 1.3,
         "display_width_mm": 23.4,
         "display_height_mm": 23.4,
@@ -229,38 +236,48 @@ WAVESHARE_LCD_HATS = {
         "voltage_v": 3.3,
         "compatible_boards": ["Raspberry Pi Zero", "RPi 3", "RPi 4"],
     },
+    # NOTE: Waveshare sells this as the "2inch LCD Module" (no 2" HAT exists): a 58.0 x 35.0 mm
+    # board with an 8-pin cable header, no 40-pin socket, no keys, no joystick.  Key kept as
+    # "2inch_lcd_hat" so existing aliases/saved builds still resolve.
+    # Sources: waveshare.com/2inch-lcd-module.htm (display 30.60x40.80 mm, pixel 0.1275, ST7789VW,
+    # module 58.0x35.0 mm) + product photo (holes, pads, bezel, flex edge measured at 12.5 px/mm).
     "2inch_lcd_hat": {
-        "model": "Waveshare 2inch LCD HAT",
-        "board_width_mm": 65.0,
-        "board_height_mm": 30.1,
+        "model": "Waveshare 2inch LCD Module",
+        "board_width_mm": 58.0,
+        "board_height_mm": 35.0,
         "board_thickness_mm": 1.6,
+        "pcb_color_hex": "#0c449b",  # blue solder mask, sampled from the Waveshare product photo
         "display_diagonal_inch": 2.0,
-        "display_width_mm": 30.6,
-        "display_height_mm": 40.8,
-        "resolution_w": 240,
-        "resolution_h": 320,
+        "display_width_mm": 40.8,   # landscape on the 58 mm axis (panel is 30.6 H x 40.8 V)
+        "display_height_mm": 30.6,
+        "display_bezel_mm": 1.8,    # glass border seen on the product photo
+        "silkscreen_text": [{"text": "2inch LCD Module", "x": 55.8, "y": 17.8, "size": 2.2, "rot_deg": 90}],
+        "display_flex_edge": "-x",  # amber flex folds under the glass at the 8-pin end
+        "resolution_w": 320,
+        "resolution_h": 240,
         "pixel_pitch_mm": 0.1275,
         "ppi": 200.0,  # canonical: sqrt(240^2+320^2)/2.0
+        "interface": "SPI",
+        "controller_ic": "ST7789VW",
+        "voltage_v": 3.3,
         "gpio_header_pitch_mm": 2.54,
-        "gpio_rows": 2,
-        "gpio_cols": 20,
+        "gpio_rows": 0,
+        "gpio_cols": 0,   # no 40-pin socket: 8-pin cable, wired not stacked
         "gpio_header_variant":    "standard_11mm",
         "gpio_header_above_mm":   8.5,
         "gpio_header_below_mm":   3.0,
         "gpio_header_mated_gap_mm": 11.5,
-        "tallest_component_mm":   5.0,
-        "tallest_component_label":"tactile button",
+        "tallest_component_mm":   2.5,
+        "tallest_component_label":"screw heads / glass",
         "installed_components": [],
-        "mounting_hole_diameter_mm": 2.75,
-        "mounting_hole_positions_mm": [(3.5,3.6),(61.5,3.6),(3.5,26.6),(61.5,26.6)],
-        "joystick_center_mm": (8.1, 15.1),
-        "joystick_diameter_mm": 6.0,
-        "button_positions_mm": [(54.5,21.6,"KEY1"),(54.5,15.1,"KEY2"),(54.5,8.6,"KEY3")],
-        "display_center_mm": (34.0, 15.1),
-        "interface": "SPI",
-        "controller_ic": "ST7789",
-        "voltage_v": 3.3,
-        "compatible_boards": ["Raspberry Pi Zero", "RPi 3", "RPi 4"],
+        "mounting_hole_diameter_mm": 2.2,
+        "mounting_hole_positions_mm": [(2.2,2.2),(55.8,2.2),(2.2,32.8),(55.8,32.8)],
+        "through_hole_pads_mm": [(2.0, round(17.5 + (i - 3.5) * 2.54, 2)) for i in range(8)],
+        "joystick_center_mm": (),
+        "joystick_diameter_mm": 0.0,
+        "button_positions_mm": [],
+        "display_center_mm": (30.8, 17.5),  # photo-measured
+        "compatible_boards": ["Raspberry Pi Zero", "RPi 3", "RPi 4", "RPi 5"],
     },
     "240x240_1.3_hat": {
         "model": "Waveshare 240x240 1.3inch HAT",
@@ -268,6 +285,13 @@ WAVESHARE_LCD_HATS = {
         "board_height_mm": 30.2,
         "board_thickness_mm": 1.6,
         "pcb_color_hex": "#08448c",  # blue solder mask, sampled from the Waveshare product photo
+        "board_corner_radius_mm": 3.0,  # Raspberry Pi HAT mechanical spec; visible on the product photo
+        # Silkscreen on the product photo; positions photo-estimated (+-0.5 mm)
+        "silkscreen_text": [
+            {"text": "KEY1", "x": 54.5, "y": 25.0, "size": 1.3},
+            {"text": "KEY2", "x": 54.5, "y": 18.5, "size": 1.3},
+            {"text": "KEY3", "x": 54.5, "y": 12.0, "size": 1.3},
+        ],
         "display_diagonal_inch": 1.3,
         "display_width_mm": 23.4,
         "display_height_mm": 23.4,
@@ -480,6 +504,11 @@ class DeviceSpec:
     button_positions_mm: list = field(default_factory=list)
     joystick_center_mm: tuple = field(default_factory=tuple)
     display_center_mm: tuple = field(default_factory=tuple)
+    board_corner_radius_mm: float = 0.0
+    silkscreen_text: list = field(default_factory=list)
+    display_bezel_mm: float = 0.0
+    display_flex_edge: str = ""
+    through_hole_pads_mm: list = field(default_factory=list)
     joystick_diameter_mm: float = 0.0
 
     compatible_boards: list = field(default_factory=list)

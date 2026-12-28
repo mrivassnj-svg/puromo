@@ -198,6 +198,8 @@ def compute_geometry(req: GeometryRequest):
             "mounting_hole_diameter_mm",
             "gpio_header_above_mm", "gpio_rows", "gpio_cols",
             "gpio_header_pitch_mm", "controller_ic", "model", "pcb_color_hex",
+            "display_bezel_mm", "display_flex_edge", "through_hole_pads_mm",
+            "board_corner_radius_mm", "silkscreen_text",
         ]
         for key in PASSTHROUGH:
             if key in req.spec and key not in geom_dict:
@@ -294,6 +296,10 @@ async def generate_3d(req: Generate3DRequest, bg: BackgroundTasks):
             "expected_files": expected,
             "log_file": f"{model_slug}_blender.log",
         }
+
+    # Drop the previous run's outputs so the viewer's STL polling can never pick up a stale mesh
+    for stale in expected + [f"{model_slug}_pcb_materials.json"]:
+        (OUTPUT_DIR / stale).unlink(missing_ok=True)
 
     blender_script = Path(__file__).parent / "blender_gen" / "blender_shell_gen.py"
 
