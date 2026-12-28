@@ -17,6 +17,7 @@ import json
 import shutil
 import zipfile
 import socket
+import base64
 import logging
 import tempfile
 from pathlib import Path
@@ -43,20 +44,19 @@ PRINTER_CATALOGUE = {
         "bed_temp_c": 110,
         "protocol":  "FlashForge HTTP API + FlashCloud",
         "api_port":  8899,
+        "http_port": 8898,
         "lan_discovery": "mDNS (_flashforge._tcp)",
         "file_formats": ["GX", "G", "GCODE"],
         "slicer":    "FlashPrint 5 / OrcaSlicer",
         "transfer_methods": ["USB", "LAN_HTTP", "FlashCloud_Remote"],
         "api_endpoints": {
-            "status":   "GET  /control?action=info",
-            "upload":   "POST /upload  (multipart/form-data, field=file)",
-            "print":    "POST /control?action=start&filename={filename}",
-            "cancel":   "POST /control?action=cancel",
-            "pause":    "POST /control?action=pause",
-            "resume":   "POST /control?action=resume",
-            "temp":     "GET  /control?action=info  (returns extruder/bed temp)",
+            "tcp_8899": "raw TCP, ~M601 S1 / ~M115 / ~M105 / ~M119 / ~M602 (info, temps, status)",
+            "info":     "POST :8898/detail        {serialNumber, checkCode}",
+            "upload":   "POST :8898/uploadGcode  (multipart field gcodeFile; headers serialNumber, checkCode, fileSize, ...)",
+            "print":    "POST :8898/printGcode   {serialNumber, checkCode, fileName, ...}",
+            "list":     "POST :8898/gcodeList",
         },
-        "auth":       "None required on LAN; FlashCloud uses token auth",
+        "auth":       "LAN: serial number (read from the printer) + the printer's access code; FlashCloud uses token auth",
         "cloud_base": "https://api.flashforge.com/v1",
         "notes":      "5M Pro variant adds multi-colour; same API",
     },
@@ -69,16 +69,17 @@ PRINTER_CATALOGUE = {
         "bed_temp_c": 110,
         "protocol":  "FlashForge HTTP API + FlashCloud",
         "api_port":  8899,
+        "http_port": 8898,
         "lan_discovery": "mDNS (_flashforge._tcp)",
         "file_formats": ["GX", "G", "GCODE"],
         "slicer":    "FlashPrint 5 / OrcaSlicer",
         "transfer_methods": ["USB", "LAN_HTTP", "FlashCloud_Remote"],
         "api_endpoints": {
-            "status":   "GET  /control?action=info",
-            "upload":   "POST /upload  (multipart/form-data, field=file)",
-            "print":    "POST /control?action=start&filename={filename}",
+            "tcp_8899": "raw TCP, ~M601 S1 / ~M115 / ~M105 / ~M119 / ~M602 (info, temps, status)",
+            "upload":   "POST :8898/uploadGcode  (multipart field gcodeFile; headers serialNumber, checkCode, fileSize, ...)",
+            "print":    "POST :8898/printGcode   {serialNumber, checkCode, fileName, ...}",
         },
-        "auth":       "None on LAN; FlashCloud token for remote",
+        "auth":       "LAN: serial number (read from the printer) + the printer's access code; FlashCloud token for remote",
         "cloud_base": "https://api.flashforge.com/v1",
     },
     "bambu_x1c": {
@@ -377,21 +378,19 @@ class PrintPackager:
 """,
             "LAN_HTTP": f"""
 ## Transfer via Local Network (LAN)
-The {printer['model']} exposes an HTTP API on port {printer['api_port']}.
+The {printer['model']} takes sliced G-code (`.gcode` / `.gx`, not STL) over HTTP on port
+{printer.get('http_port', 8898)}. Each request needs the printer's serial number and its access code.
 
 ```bash
-# 1. Discover printer IP (Linux/Mac)
-avahi-browse -rt _flashforge._tcp
-
-# 2. Upload GCODE file
-curl -X POST http://PRINTER_IP:{printer['api_port']}/upload \\
-     -F "file=@{slug}_bottom.gcode"
-
-# 3. Start print
-curl "http://PRINTER_IP:{printer['api_port']}/control?action=start&filename={slug}_bottom.gcode"
-
-# 4. Check status
-curl "http://PRINTER_IP:{printer['api_port']}/control?action=info"
+# 1. Find the printer: it has ports {printer['api_port']} and {printer.get('http_port', 8898)} open
+# 2. Serial number (raw TCP, port {printer['api_port']}):  send "~M601 S1" then "~M115", read "SN:"
+# 3. Upload sliced G-code (does not start printing):
+curl -X POST http://PRINTER_IP:{printer.get('http_port', 8898)}/uploadGcode \\
+     -H "serialNumber: YOUR_SERIAL" -H "checkCode: YOUR_ACCESS_CODE" \\
+     -H "fileSize: $(stat -c %s {slug}_bottom.gcode)" -H "printNow: false" \\
+     -H "levelingBeforePrint: false" -H "flowCalibration: false" \\
+     -H "useMatlStation: false" -H "gcodeToolCnt: 0" -H "materialMappings: W10=" \\
+     -F "gcodeFile=@{slug}_bottom.gcode"
 ```
 """,
             "FlashCloud_Remote": """
@@ -482,14 +481,74 @@ class PrinterClient:
     def base_url(self) -> str:
         return f"http://{self.host}:{self.port}"
 
+    # ── FlashForge (Adventurer 5M / 5M Pro) ─────────────────────
+    # Port 8899 is a raw TCP command port (not HTTP); the HTTP API is on 8898 and wants the
+    # printer's serial number plus its access code (given here as api_key).
+    FF_UPLOAD_EXT = (".gcode", ".gx", ".g")
+
+    def _ff_tcp(self, commands: List[str], timeout: float = 4.0) -> List[str]:
+        """Run commands on the raw TCP port inside a ~M601 S1 ... ~M602 control session.
+
+        The printer allows one control session at a time and releases it a moment after
+        ~M602, so taking control is retried until it answers "Control Success".
+        """
+        import time
+
+        def send(sock, cmd):
+            sock.sendall((cmd + "\r\n").encode())
+            time.sleep(0.5)
+            sock.settimeout(1.5)
+            try:
+                return sock.recv(4096).decode(errors="replace")
+            except socket.timeout:
+                return ""
+
+        for _ in range(4):
+            with socket.create_connection((self.host, self.port), timeout=timeout) as s:
+                if "Control Success" not in send(s, "~M601 S1"):
+                    time.sleep(1.0)
+                    continue
+                out = [send(s, c) for c in commands]
+                send(s, "~M602")
+                return out
+        raise RuntimeError("Printer did not grant control (is another app, e.g. FlashPrint, connected?)")
+
+    def _ff_info(self) -> dict:
+        """Machine type / serial number from ~M115."""
+        text = self._ff_tcp(["~M115"])[0]
+        info = {}
+        for line in text.splitlines():
+            if ":" in line and not line.startswith("CMD"):
+                k, _, v = line.partition(":")
+                info[k.strip().lower().replace(" ", "_")] = v.strip()
+        return {"machine_type": info.get("machine_type", ""),
+                "serial": info.get("sn", ""), "firmware": info.get("firmware", "")}
+
+    @property
+    def _ff_http(self) -> str:
+        return f"http://{self.host}:{self.printer_info.get('http_port', 8898)}"
+
+    def _ff_creds(self) -> dict:
+        if not self.api_key:
+            raise ValueError("Enter the printer's access code in the API key field "
+                             "(FlashForge LAN needs it for upload and print).")
+        return {"serialNumber": self._ff_info()["serial"], "checkCode": self.api_key}
+
+    @staticmethod
+    def _ff_result(r) -> dict:
+        d = r.json()
+        return {"success": r.status_code == 200 and d.get("code") == 0,
+                "response": d, **({} if d.get("code") == 0 else {"error": d.get("message", "")})}
+
+    @property
+    def _is_flashforge(self) -> bool:
+        return "flashforge" in self.protocol.lower()
+
     def ping(self) -> dict:
         """Test connectivity and return printer status."""
         try:
-            if "flashforge" in self.protocol.lower():
-                r = self._session.get(
-                    f"{self.base_url}/control?action=info", timeout=5)
-                return {"online": r.status_code == 200,
-                        "raw": r.text[:200]}
+            if self._is_flashforge:
+                return {"online": True, **self._ff_info()}
             elif "moonraker" in self.protocol.lower():
                 r = self._session.get(f"{self.base_url}/printer/info")
                 return {"online": r.status_code == 200, "data": r.json()}
@@ -516,13 +575,22 @@ class PrinterClient:
             with open(file_path, "rb") as f:
                 data = f.read()
 
-            if "flashforge" in self.protocol.lower():
+            if self._is_flashforge:
+                if not fname.lower().endswith(self.FF_UPLOAD_EXT):
+                    return {"success": False, "error":
+                            f"{fname} is not sliced G-code. The printer only prints .gcode / .gx - "
+                            "slice the STL in OrcaSlicer or FlashPrint first."}
+                c = self._ff_creds()
                 r = self._session.post(
-                    f"{self.base_url}/upload",
-                    files={"file": (fname, data, "application/octet-stream")},
+                    f"{self._ff_http}/uploadGcode",
+                    headers={**c, "fileSize": str(len(data)), "printNow": "false",
+                             "levelingBeforePrint": "false", "flowCalibration": "false",
+                             "useMatlStation": "false", "gcodeToolCnt": "0",
+                             "materialMappings": base64.b64encode(b"[]").decode()},
+                    files={"gcodeFile": (fname, data, "application/octet-stream")},
                     timeout=120,
                 )
-                return {"success": r.status_code == 200, "response": r.text[:200]}
+                return self._ff_result(r)
 
             elif "moonraker" in self.protocol.lower():
                 r = self._session.post(
@@ -557,10 +625,14 @@ class PrinterClient:
     def start_print(self, filename: str) -> dict:
         """Start printing an already-uploaded file."""
         try:
-            if "flashforge" in self.protocol.lower():
+            if self._is_flashforge:
                 r = self._session.post(
-                    f"{self.base_url}/control?action=start&filename={filename}")
-                return {"success": r.status_code == 200}
+                    f"{self._ff_http}/printGcode",
+                    json={**self._ff_creds(), "fileName": filename, "levelingBeforePrint": False,
+                          "flowCalibration": False, "useMatlStation": False,
+                          "gcodeToolCnt": 0, "materialMappings": []},
+                    timeout=30)
+                return self._ff_result(r)
 
             elif "moonraker" in self.protocol.lower():
                 r = self._session.post(
@@ -587,9 +659,9 @@ class PrinterClient:
     def cancel_print(self) -> dict:
         """Cancel the current print job."""
         try:
-            if "flashforge" in self.protocol.lower():
-                r = self._session.post(
-                    f"{self.base_url}/control?action=cancel")
+            if self._is_flashforge:
+                reply = self._ff_tcp(["~M26"])[0]
+                return {"success": "Received" in reply, "response": reply.strip()}
             elif "moonraker" in self.protocol.lower():
                 r = self._session.post(
                     f"{self.base_url}/printer/print/cancel")
@@ -608,10 +680,9 @@ class PrinterClient:
     def get_status(self) -> dict:
         """Get current printer status (temp, progress, state)."""
         try:
-            if "flashforge" in self.protocol.lower():
-                r = self._session.get(
-                    f"{self.base_url}/control?action=info")
-                return {"success": True, "raw": r.text}
+            if self._is_flashforge:
+                temps, state = self._ff_tcp(["~M105", "~M119"])
+                return {"success": True, **self._ff_info(), "temps": temps.strip(), "state": state.strip()}
 
             elif "moonraker" in self.protocol.lower():
                 r = self._session.get(
