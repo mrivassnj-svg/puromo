@@ -1734,7 +1734,7 @@ async function discoverPrinters() {
     document.getElementById('print-ping-result').innerHTML =
       d.found.map(p=>`✓ ${p.protocol} at ${p.ip}:${p.port}`).join('<br>');
     // Auto-fill first found
-    document.getElementById('print-host').value = d.found[0].ip;
+    document.getElementById('print-host').value = (d.found.find(f=>f.protocol==='flashforge')||d.found[0]).ip;
     statusOk(`Found ${d.count} printer(s) on LAN`);
   }
 }
@@ -1786,9 +1786,9 @@ async function refreshPrintFileList() {
   const d = await r.json();
   const sel = document.getElementById('print-file-select');
   sel.innerHTML = '';
-  const printable = d.files.filter(f=>['.gcode','.g','.gx','.stl','.zip'].includes(f.ext));
+  const printable = d.files.filter(f=>['.gcode','.g','.gx'].includes(f.ext));
   if (!printable.length) {
-    sel.innerHTML = '<option>No printable files yet</option>';
+    sel.innerHTML = '<option value="">No .gcode yet — download ZIP, slice STL in Orca-Flashforge, export .gcode into output/</option>';
     return;
   }
   printable.forEach(f=>{
@@ -1804,7 +1804,8 @@ async function uploadAndPrint() {
   const host     = document.getElementById('print-host').value;
   const filename = document.getElementById('print-file-select').value;
   if (!host)     { statusErr('Enter printer IP first.'); return; }
-  if (!filename) { statusErr('Select a file to print.'); return; }
+  if (!filename) { statusErr('Select a .gcode file to print.'); return; }
+  if (!/\.(gcode|g|gx)$/i.test(filename)) { statusErr(filename+' is not sliced G-code. Slice the STL in Orca-Flashforge first.'); return; }
   statusBusy('Uploading to printer…');
   const apiKey = document.getElementById('print-apikey').value||null;
   const filePath = `output/${filename}`;
