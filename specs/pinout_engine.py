@@ -595,13 +595,14 @@ class PinoutEngine:
         if ic in ("ST7789", "ST7735") or ("waveshare" in vendor and "spi" in iface.lower()):
             mods.append("waveshare_lcd_hat_st7789")
 
-        # Buttons
-        if self.spec.get("button_positions_mm"):
-            mods.append("tactile_button")
-
-        # Joystick
-        if self.spec.get("joystick_diameter_mm", 0) > 0:
-            mods.append("analog_joystick_mcp3008")
+        # Separate buttons / analog joystick only for boards that do not carry their own.
+        # The Waveshare LCD HAT's KEY1-3 and 5-way joystick are on-board digital GPIO lines
+        # (extra_signals of waveshare_lcd_hat_st7789), not a GPIO17 button or an MCP3008.
+        if "waveshare_lcd_hat_st7789" not in mods:
+            if self.spec.get("button_positions_mm"):
+                mods.append("tactile_button")
+            if self.spec.get("joystick_diameter_mm", 0) > 0:
+                mods.append("analog_joystick_mcp3008")
 
         # Always include power
         mods.append("usbc_power")
@@ -635,7 +636,9 @@ class PinoutEngine:
             "rows":        rows,
             "safety_notes": mod.get("safety_notes", []),
             "software":    mod.get("software", {}),
-            "extra_signals": mod.get("extra_signals", {}),
+            "extra_signals": {k: v for k, v in mod.get("extra_signals", {}).items()
+                              if (not k.startswith("KEY") or self.spec.get("button_positions_mm"))
+                              and (not k.startswith("JOY") or self.spec.get("joystick_diameter_mm", 0) > 0)},
         }
 
     def _full_gpio_map(self, selected: List[str]) -> List[dict]:
@@ -684,6 +687,10 @@ class PinoutEngine:
             {"check": "SPI enabled in raspi-config",                      "status": "verify"},
             {"check": "I2C enabled in raspi-config",                      "status": "verify"},
         ]
+        if "lipo_tp4056" not in selected:
+            checks = [c for c in checks if not c["check"].startswith("Battery has")]
+        if not set(selected) & {"i2c_oled_ssd1306", "imu_mpu6050"}:
+            checks = [c for c in checks if not c["check"].startswith(("I2C addresses", "I2C enabled"))]
         for mod_key in selected:
             mod = MODULE_PINOUTS.get(mod_key)
             if mod:
