@@ -842,18 +842,16 @@ def build_pcb_assembly(spec: dict, geom: dict, z_offset: float, col) -> list:
     """
     Build a detailed, model-accurate 3D replica of the physical PCB.
 
-    Components placed:
-      1. PCB substrate  — dark green FR4 board, exact W×H
-      2. Display module — ST7789 IPS display with silver bezel + black screen
-                          positioned using spec.display_offset_x/y_mm
-      3. Display ribbon — thin flex ribbon cable below the display module
-      4. 5-way joystick — grey square base + tall grey nub (1.3inch HAT only)
-      5. KEY1/2/3 buttons — white cap, black housing, steel shaft
-      6. 40-pin GPIO header — black 2×20 DIP block, gold pin rows
-      7. Controller IC (ST7789) — small black QFP chip + silver pads
-      8. Decoupling caps — small brown cylinders near display
-      9. Mounting holes — drilled through board (cylindrical voids)
-     10. PCB silkscreen text — thin raised lettering on board (optional)
+    Components placed (what is on the real Waveshare 1.3" HAT, per the product photo):
+      1. PCB substrate  — solder-mask colour from spec.pcb_color_hex (blue on the
+                          Waveshare HAT), else FR4 green; drilled mounting holes
+      2. Display module — silver rim + black glass + IPS backlight, positioned
+                          from spec.display_center_mm (board coordinates)
+      3. Display FPC    — yellow flex folding under the key-side edge of the glass
+      4. 5-way joystick — silver metal body, black stem, white direction pads
+      5. KEY1/2/3       — silver tact-switch housing, rectangular white cap
+      6. 40-pin GPIO socket — underside of the board
+      7. Mounting hole rings — white/silver plated annulus
 
     All units passed as Blender units (mm → BU via mm() conversion done here).
     z_offset: Z position of the bottom face of the PCB substrate.
@@ -867,24 +865,22 @@ def build_pcb_assembly(spec: dict, geom: dict, z_offset: float, col) -> list:
 
     # ── Material palette ───────────────────────────────────────────────────────
     # Spec materials are defined as sRGB hex and converted to linear for Blender.
-    m_pcb     = _mat_hex("PCB_FR4",        "#1b4a1b", metallic=0.0, roughness=0.65)   # FR4 substrate
+    m_pcb     = _mat_hex("PCB_FR4",        spec.get("pcb_color_hex") or "#1b4a1b", metallic=0.0, roughness=0.65)   # FR4 substrate (real solder-mask colour when known)
     m_pcb_bot = _mat_srgb("PCB_FR4_Bot",    0.02, 0.18, 0.05, roughness=0.70)   # slightly darker bottom
     m_copper  = _mat_hex("PCB_Copper",     "#b87333", metallic=0.9, roughness=0.25)
     m_silk    = _mat_hex("PCB_Silk",       "#e8e8e8", metallic=0.0, roughness=0.80)   # white silkscreen
     m_disp_bezel = _mat_hex("Disp_Bezel",  "#9a9a9f", metallic=0.6, roughness=0.25)
     m_disp_screen= _mat_hex("Disp_Screen", "#04040a", metallic=0.0, roughness=0.05)   # display glass
     m_disp_light = _mat_hex("Disp_Glow",   "#1a4488", metallic=0.0, roughness=0.0, emission_strength=0.8)  # IPS backlight
-    m_ribbon  = _mat_srgb("Ribbon_FPC",    0.65, 0.60, 0.20, roughness=0.4)     # golden flex ribbon
-    m_joy_base= _mat_srgb("Joy_Base",      0.18, 0.18, 0.20, roughness=0.55)    # dark grey joystick base
-    m_joy_nub = _mat_srgb("Joy_Nub",       0.28, 0.28, 0.30, roughness=0.45)    # lighter grey nub
-    m_btn_cap = _mat_srgb("Btn_Cap",       0.90, 0.90, 0.90, roughness=0.5)     # white button cap
-    m_btn_body= _mat_srgb("Btn_Body",      0.08, 0.08, 0.10, roughness=0.6)     # black button housing
+    m_ribbon  = _mat_hex("Ribbon_FPC",     "#c8962a", metallic=0.0, roughness=0.40)   # amber polyimide flex (product photo)
+    m_joy_base= _mat_hex("Joy_Base",       "#b4b4ba", metallic=0.9, roughness=0.30)   # silver metal 5-way switch body
+    m_joy_nub = _mat_hex("Joy_Nub",        "#0d0d10", metallic=0.0, roughness=0.50)   # black stem
+    m_btn_cap = _mat_hex("Btn_Cap",        "#e8e8e8", metallic=0.0, roughness=0.50)   # white button cap
+    m_btn_body= _mat_hex("Btn_Body",       "#b4b4ba", metallic=0.9, roughness=0.30)   # silver metal tact-switch housing
     m_btn_stem= _mat_srgb("Btn_Stem",      0.55, 0.55, 0.57, metallic=0.7, roughness=0.3)  # steel stem
     m_gpio_body= _mat_hex("GPIO_Body",    "#0d0d14", metallic=0.0, roughness=0.70)    # header plastic
     m_gpio_pin = _mat_hex("GPIO_Pin",     "#c8a820", metallic=0.95, roughness=0.15)   # gold pins
-    m_ic       = _mat_srgb("IC_Body",      0.06, 0.06, 0.08, roughness=0.6)     # black epoxy IC
-    m_ic_lead  = _mat_srgb("IC_Lead",      0.75, 0.75, 0.78, metallic=0.9, roughness=0.2)  # silver leads
-    m_cap_body = _mat_srgb("Cap_Body",     0.40, 0.25, 0.08, roughness=0.6)     # brown ceramic cap
+    m_tin     = _mat_hex("PCB_Tin",        "#d8d8dc", metallic=0.9, roughness=0.30)   # white/silver plated hole ring
     m_hole_void= _mat_srgb("Hole_Void",    0.01, 0.01, 0.01, roughness=1.0)
 
     # ── 1. PCB substrate ──────────────────────────────────────────────────────
@@ -931,18 +927,18 @@ def build_pcb_assembly(spec: dict, geom: dict, z_offset: float, col) -> list:
         objs.append(glow)
 
         # ── 3. Display FPC ribbon cable ──────────────────────────────────────────
-        # Thin flex ribbon exits bottom of display module toward the IC
-        rw  = mm(12.0)   # ribbon width
-        rl  = min(mm(8.0), max(disp_y - BEZEL, 0.0))   # stays on the board (never hangs past the edge)
+        # Product photo: the flex exits the key-side (+x) edge of the glass and
+        # folds under it; only a short strip is visible beside the module.
+        rw  = DH * 0.6   # ribbon width along the display edge
+        rl  = mm(2.0)    # visible length
         rth = mm(0.3)    # ribbon thickness
-        r_x = disp_x + (DW - rw) / 2
-        r_y = disp_y - BEZEL - rl    # ribbon exits toward board bottom
-        if rl > mm(0.5):
-            ribbon = _add_box("Disp_Ribbon",
-                              r_x, r_y, z_offset + BT,
-                              rw, rl, rth,
-                              m_ribbon, col)
-            objs.append(ribbon)
+        r_x = disp_x + DW
+        r_y = disp_y + (DH - rw) / 2
+        ribbon = _add_box("Disp_Ribbon",
+                          r_x, r_y, z_offset + BT,
+                          rl, rw, rth,
+                          m_ribbon, col)
+        objs.append(ribbon)
 
     # ── 4. 5-way joystick ───────────────────────────────────────────────────
     joy_pos   = spec.get("joystick_center_mm")
@@ -991,27 +987,21 @@ def build_pcb_assembly(spec: dict, geom: dict, z_offset: float, col) -> list:
         by = mm(btn_pos[1])
         label = btn_pos[2] if len(btn_pos) > 2 else f"KEY{i+1}"
 
-        # Switch housing (6×6mm square, 3.5mm tall — standard SMD tact switch)
+        # Switch housing: silver metal, 6.0 (x) x 4.5 (y) x 3.5 tall (product photo)
         body = _add_box(f"Btn_Body_{label}",
-                        bx - mm(3.0), by - mm(3.0), z_offset + BT,
-                        mm(6.0), mm(6.0), mm(3.5),
+                        bx - mm(3.0), by - mm(2.25), z_offset + BT,
+                        mm(6.0), mm(4.5), mm(3.5),
                         m_btn_body, col)
         objs.append(body)
-        # Cap (round white top, sits on the stem)
-        stem_r = mm(1.6)
-        stem   = _add_cylinder(f"Btn_Stem_{label}",
-                                bx, by, z_offset + BT + mm(3.5),
-                                stem_r, mm(1.0),
-                                m_btn_stem, col)
-        objs.append(stem)
-        cap    = _add_cylinder(f"Btn_Cap_{label}",
-                                bx, by, z_offset + BT + mm(4.5),
-                                mm(2.4), mm(1.0),
-                                m_btn_cap, col)
+        # Rectangular white cap on top
+        cap = _add_box(f"Btn_Cap_{label}",
+                       bx - mm(2.25), by - mm(1.3), z_offset + BT + mm(3.5),
+                       mm(4.5), mm(2.6), mm(1.0),
+                       m_btn_cap, col)
         objs.append(cap)
         # Leg terminals (4 tiny copper squares at corners)
-        for leg_dx, leg_dy in [(-3.0,-3.0),(3.0,-3.0),(-3.0,3.0),(3.0,3.0)]:
-            leg = _add_box(f"Btn_Leg_{label}_{leg_dx}",
+        for leg_dx, leg_dy in [(-3.0,-2.25),(3.0,-2.25),(-3.0,2.25),(3.0,2.25)]:
+            leg = _add_box(f"Btn_Leg_{label}_{leg_dx}_{leg_dy}",
                            bx + mm(leg_dx) - mm(0.4),
                            by + mm(leg_dy) - mm(0.4),
                            z_offset + BT - mm(0.2),
@@ -1034,8 +1024,10 @@ def build_pcb_assembly(spec: dict, geom: dict, z_offset: float, col) -> list:
     H_X  = mm(hdr_pos[0])
     H_Y  = mm(hdr_pos[1])
 
+    # The 2x20 female socket is on the UNDERSIDE of a HAT (it plugs down onto the
+    # Pi); nothing sits on the top face but the display and controls.
     hdr = _add_box("GPIO_Header",
-                   H_X, H_Y, z_offset + BT,
+                   H_X, H_Y, z_offset - H_H,
                    H_W, H_D, H_H,
                    m_gpio_body, col)
     objs.append(hdr)
@@ -1049,78 +1041,21 @@ def build_pcb_assembly(spec: dict, geom: dict, z_offset: float, col) -> list:
             py = H_Y + mm(1.27) + row * pin_pitch
             # Gold inner socket
             pin = _add_cylinder(f"GPIO_Pin_{row}_{col_idx}",
-                                  px, py, z_offset + BT + mm(0.5),
+                                  px, py, z_offset - H_H + mm(0.5),
                                   pin_r, H_H - mm(1.0),
                                   m_gpio_pin, col)
             objs.append(pin)
-
-    if spec.get("display_width_mm", 0) > 0:
-        # ── 7. Controller IC (ST7789 or equiv) ───────────────────────────────────
-        # Small QFP chip in the free band between the joystick and the display
-        # module (the key cluster sits right of the display, so never place it there).
-        IC_W = mm(5.5)   # QFP body
-        IC_D = mm(5.5)
-        IC_H = mm(1.0)
-        ic_x = disp_x - BEZEL - mm(1.2) - IC_W
-        ic_y = disp_y + DH / 2 - IC_D / 2
-        ic_body = _add_box("IC_Body",
-                           ic_x, ic_y, z_offset + BT,
-                           IC_W, IC_D, IC_H,
-                           m_ic, col)
-        objs.append(ic_body)
-
-        # IC lead frame (thin silver rectangle around 3 exposed sides)
-        for side_i, (lx, ly, lw, ld) in enumerate([
-            (ic_x - mm(0.6), ic_y, mm(0.6), IC_D),                 # left leads
-            (ic_x + IC_W,    ic_y, mm(0.6), IC_D),                 # right leads
-            (ic_x, ic_y - mm(0.6), IC_W, mm(0.6)),                 # front leads
-            (ic_x, ic_y + IC_D,    IC_W, mm(0.6)),                 # back leads
-        ]):
-            lead = _add_box(f"IC_Lead_{side_i}",
-                            lx, ly, z_offset + BT + mm(0.1),
-                            lw, ld, mm(0.4),
-                            m_ic_lead, col)
-            objs.append(lead)
-
-        # Dot marker on pin-1 corner
-        dot = _add_cylinder("IC_Pin1_Dot",
-                             ic_x + mm(0.6), ic_y + mm(0.6),
-                             z_offset + BT + IC_H,
-                             mm(0.4), mm(0.1),
-                             m_silk, col)
-        objs.append(dot)
-
-        # ── 8. Decoupling capacitors (4 × 0402 near display) ────────────────────
-        cap_positions = [
-            (ic_x + mm(0.5),  ic_y + IC_D + mm(1.5)),
-            (ic_x + mm(2.5),  ic_y + IC_D + mm(1.5)),
-            (ic_x + mm(0.5),  ic_y - mm(2.0)),
-            (ic_x + mm(2.5),  ic_y - mm(2.0)),
-        ]
-        for ci, (cx, cy) in enumerate(cap_positions):
-            cap_obj = _add_box(f"Cap_{ci}",
-                               cx, cy, z_offset + BT,
-                               mm(1.0), mm(0.5), mm(0.5),
-                               m_cap_body, col)
-            objs.append(cap_obj)
-            # End terminations (copper pads)
-            for end_x in [cx - mm(0.1), cx + mm(1.0)]:
-                term = _add_box(f"Cap_{ci}_Term_{end_x:.3f}",
-                                end_x, cy, z_offset + BT,
-                                mm(0.15), mm(0.5), mm(0.5),
-                                m_copper, col)
-                objs.append(term)
 
     # ── 9. Mounting holes ────────────────────────────────────────────────────
     hole_r = mm(spec.get("mounting_hole_diameter_mm", 2.9) / 2)
     for mh_pos in spec.get("mounting_hole_positions_mm", []):
         mhx = mm(mh_pos[0])
         mhy = mm(mh_pos[1])
-        # Visible annular copper ring (a ring, not a disc that hides the hole)
+        # Visible annular plated ring, white/silver as on the product photo (a ring, not a disc that hides the hole)
         ann = _add_cylinder(f"MH_Ring_{mh_pos[0]}_{mh_pos[1]}",
                              mhx, mhy, z_offset + BT - mm(0.05),
                              hole_r + mm(1.0), mm(0.1),
-                             m_copper, col)
+                             m_tin, col)
         bool_cut(ann, make_cylinder_cutter("MH_Ring_Cut", mhx, mhy,
                                            z_offset + BT - mm(0.2),
                                            hole_r, mm(0.4), col))
@@ -1129,21 +1064,6 @@ def build_pcb_assembly(spec: dict, geom: dict, z_offset: float, col) -> list:
         bool_cut(pcb, make_cylinder_cutter("MH_Drill", mhx, mhy,
                                            z_offset - mm(0.1),
                                            hole_r, BT + mm(0.2), col))
-
-    # ── 10. PCB outline silkscreen ───────────────────────────────────────────
-    # Thin white edge-stripe on top face (1mm wide around perimeter)
-    SILK = mm(0.3)
-    for sx, sy, sw, sd in [
-        (0,          0,          BW,   SILK),  # bottom edge
-        (0,          BH - SILK,  BW,   SILK),  # top edge
-        (0,          SILK,       SILK, BH - 2*SILK),  # left edge
-        (BW - SILK,  SILK,       SILK, BH - 2*SILK),  # right edge
-    ]:
-        edge = _add_box(f"Silk_{sx:.4f}_{sy:.4f}",
-                        sx, sy, z_offset + BT - mm(0.02),
-                        sw, sd, mm(0.05),
-                        m_silk, col)
-        objs.append(edge)
 
     print(f"[PCB]  Assembly: {len(objs)} objects ({spec.get('model','PCB')})")
     return objs
