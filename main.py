@@ -197,7 +197,7 @@ def compute_geometry(req: GeometryRequest):
             "button_positions_mm", "mounting_hole_positions_mm",
             "mounting_hole_diameter_mm",
             "gpio_header_above_mm", "gpio_rows", "gpio_cols",
-            "gpio_header_pitch_mm", "controller_ic", "model",
+            "gpio_header_pitch_mm", "controller_ic", "model", "pcb_color_hex",
         ]
         for key in PASSTHROUGH:
             if key in req.spec and key not in geom_dict:
