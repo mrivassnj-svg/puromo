@@ -1734,8 +1734,8 @@ async function pingPrinter() { pfStep('connect','run','Connecting to printer…'
     `<span style="color:${online?'var(--green)':'var(--red)'}">`+
     `${online?'✓ Online':'✗ Offline'}</span>  ${host}`+
     (d.result?.error?` — ${d.result.error}`:'');
-  if (online) statusOk('Printer online: '+host);
-  else statusErr('Printer offline: '+host);
+  if (online) {statusOk('Printer online: '+host); pfStep('connect','ok','Connected to printer ✓ Next: Package for printer.');}
+  else {statusErr('Printer offline: '+host); pfStep('connect','fail','Printer offline at '+host+' — check IP is 192.168.12.110 and printer is on.');}
   renderRemoteGuide(key);
 }
 
@@ -1792,7 +1792,7 @@ async function createPrintPackage() { pfStep('zip','run','Compiling ZIP…');
     statusOk('Print package ready: '+zipName); pfStep('zip','ok','ZIP compiled ✓ Next: unzip it, or press Slice automatically — slicing reads the STLs directly, no manual unzip needed.'); pfStep('unzip','ok','STL files ready in output/ (auto-slice handles unzip for you).');
     return true;
   } else {
-    statusErr('Package error: '+(d.detail||''));
+    statusErr('Package error: '+(d.detail||'')); pfStep('zip','fail','ZIP failed: '+(d.detail||'see status'));
     return false;
   }
 }
