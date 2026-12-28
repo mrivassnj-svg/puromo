@@ -338,6 +338,21 @@ table.dt tr:hover td{background:rgba(79,142,247,.04)}
       <div class="btn-row"><button class="btn btn-secondary" onclick="showStage(2)">👁 View exploded product</button></div>
     </div>
 
+    <div class="card" style="grid-column:1/-1" id="print-flow-status">
+      <h3>Print Progress</h3>
+      <div id="pf-steps" style="font-size:.9rem;line-height:2">
+        <div id="pf-connect">⬜ 1. Connect to printer</div>
+        <div id="pf-zip">⬜ 2. Compile print package ZIP</div>
+        <div id="pf-unzip">⬜ 3. Unzip STL files</div>
+        <div id="pf-slice">⬜ 4. Slice automatically to .gcode</div>
+        <div id="pf-send">⬜ 5. Send .gcode to printer</div>
+      </div>
+      <div style="background:#1f2937;border-radius:8px;height:18px;margin-top:10px;overflow:hidden">
+        <div id="pf-bar" style="background:#22c55e;height:100%;width:0%;transition:width .5s"></div>
+      </div>
+      <div id="pf-msg" style="margin-top:8px;font-size:.85rem">Start: Discover LAN, then Test Connection.</div>
+    </div>
+
     <div class="card" style="grid-column:1/-1">
       <h3>Supported 3D Printers</h3>
       <div id="printer-catalogue"></div>
@@ -1701,7 +1716,7 @@ function renderRemoteGuide(printerKey) {
   `;
 }
 
-async function pingPrinter() {
+async function pingPrinter() { pfStep('connect','run','Connecting to printer…');
   const key  = document.getElementById('print-printer-key').value;
   const host = document.getElementById('print-host').value;
   if (!host) { statusErr('Enter printer IP/hostname first.'); return; }
@@ -1740,7 +1755,7 @@ async function discoverPrinters() {
   }
 }
 
-async function createPrintPackage() {
+async function createPrintPackage() { pfStep('zip','run','Compiling ZIP…');
   if(!document.getElementById('print-confirm')?.checked){alert('Review the exploded product, choose your printer, then tick the confirm box first.');return;}
   const key = document.getElementById('pkg-printer-key').value;
   statusBusy('Creating print package…');
@@ -1774,7 +1789,7 @@ async function createPrintPackage() {
       `✓ Package: <b>${zipName}</b> — `+
       `<a href="${API}/api/download/${zipName}" target="_blank" style="color:var(--accent)">Download ZIP</a>`;
     await refreshFiles();
-    statusOk('Print package ready: '+zipName);
+    statusOk('Print package ready: '+zipName); pfStep('zip','ok','ZIP compiled ✓ Next: unzip it, or press Slice automatically — slicing reads the STLs directly, no manual unzip needed.'); pfStep('unzip','ok','STL files ready in output/ (auto-slice handles unzip for you).');
     return true;
   } else {
     statusErr('Package error: '+(d.detail||''));
@@ -1799,14 +1814,14 @@ async function refreshPrintFileList() {
   });
 }
 
-async function autoSlice(){
+async function autoSlice(){ pfStep('slice','run','Slicing STL to .gcode automatically…');
   statusBusy('Slicing STL to .gcode…');
   const r=await fetch(API+'/api/print/slice',{method:'POST'});
   const d=await r.json();
-  if(d.result?.success){statusOk('Sliced: '+d.result.gcode.join(', '));await refreshPrintFileList();}
-  else statusErr(d.result?.error||'Slice failed');
+  if(d.result?.success){statusOk('Sliced: '+d.result.gcode.join(', '));pfStep('slice','ok','Sliced ✓ .gcode ready — select it below and Upload & Print.');await refreshPrintFileList();}
+  else {statusErr(d.result?.error||'Slice failed');pfStep('slice','fail',d.result?.error||'Slice failed');}
 }
-async function uploadAndPrint() {
+async function uploadAndPrint() { pfStep('send','run','Sending .gcode to printer…');
   if(!document.getElementById('print-confirm')?.checked){alert('Tick the confirm box in Final Review first.');return;}
   const key      = document.getElementById('print-printer-key').value;
   const host     = document.getElementById('print-host').value;
@@ -1836,7 +1851,7 @@ async function uploadAndPrint() {
   });
   d = await r.json();
   if (d.result?.success) {
-    statusOk('Print started: '+filename);
+    statusOk('Print started: '+filename); pfStep('send','ok','Print started on the printer ✓');
     document.getElementById('print-status-box').textContent = 'Print job started ✓\n'+JSON.stringify(d, null, 2);
   } else {
     statusErr('Print start failed: '+(d.result?.error||''));
@@ -2399,5 +2414,16 @@ window.puromoShowHatPicker=function(boardName){
 })();
 </script>
 
-<script>document.addEventListener('mousemove',e=>{document.querySelectorAll('.asm-3d>div').forEach(c=>{const r=c.getBoundingClientRect();if(e.clientX>r.left&&e.clientX<r.right&&e.clientY>r.top&&e.clientY<r.bottom){const x=(e.clientX-r.left)/r.width-.5,y=(e.clientY-r.top)/r.height-.5;c.style.transform='rotateY('+(x*26)+'deg) rotateX('+(-y*20)+'deg) translateZ(20px)';}else c.style.transform='';});});</script></body>
+<script>document.addEventListener('mousemove',e=>{document.querySelectorAll('.asm-3d>div').forEach(c=>{const r=c.getBoundingClientRect();if(e.clientX>r.left&&e.clientX<r.right&&e.clientY>r.top&&e.clientY<r.bottom){const x=(e.clientX-r.left)/r.width-.5,y=(e.clientY-r.top)/r.height-.5;c.style.transform='rotateY('+(x*26)+'deg) rotateX('+(-y*20)+'deg) translateZ(20px)';}else c.style.transform='';});});</script><script>
+window.pfStep=function(id,state,msg){
+  const el=document.getElementById('pf-'+id); if(!el)return;
+  const icon={wait:'⬜',run:'⏳',ok:'✅',fail:'❌'}[state]||'⬜';
+  el.textContent=icon+' '+el.textContent.replace(/^[⬜⏳✅❌] /,'');
+  const done=document.querySelectorAll('#pf-steps div').length;
+  const ok=[...document.querySelectorAll('#pf-steps div')].filter(d=>d.textContent.startsWith('✅')).length;
+  document.getElementById('pf-bar').style.width=(ok/done*100)+'%';
+  if(msg)document.getElementById('pf-msg').textContent=msg;
+};
+</script>
+</body>
 </html>
