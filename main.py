@@ -691,7 +691,13 @@ def auto_slice():
     for stl in stls:
         out = OUTPUT_DIR / (stl.stem + ".gcode")
         if "prusa" in slicer.lower():
-            cmd=[slicer,"--export-gcode","-o",str(out),str(stl)]
+            cmd=[slicer,"--export-gcode","-o",str(out),
+                 "--temperature","220","--first-layer-temperature","220",
+                 "--bed-temperature","55","--first-layer-bed-temperature","55",
+                 "--layer-height","0.20","--first-layer-height","0.20",
+                 "--first-layer-extrusion-width","0.45",
+                 "--fan-always-on","0","--disable-fan-first-layers","1",
+                 "--brim-width","5","--support-material","0",str(stl)]
         else:
             cmd=[slicer,"--slice","0","--export-gcode",str(out),str(stl)]
         r = subprocess.run(cmd,capture_output=True,text=True,timeout=600)
