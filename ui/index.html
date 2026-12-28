@@ -367,6 +367,7 @@ table.dt tr:hover td{background:rgba(79,142,247,.04)}
       <select id="pkg-printer-key"></select>
       <div class="btn-row">
         <button class="btn btn-purple" onclick="createPrintPackage()">📦 Package for printer</button>
+        <button class="btn btn-green" onclick="autoSlice()">⚙ Slice automatically to .gcode</button>
       </div>
       <div id="pkg-status" style="font-size:.78rem;color:var(--muted);margin-top:8px"></div>
     </div>
@@ -1798,6 +1799,13 @@ async function refreshPrintFileList() {
   });
 }
 
+async function autoSlice(){
+  statusBusy('Slicing STL to .gcode…');
+  const r=await fetch(API+'/api/print/slice',{method:'POST'});
+  const d=await r.json();
+  if(d.result?.success){statusOk('Sliced: '+d.result.gcode.join(', '));await refreshPrintFileList();}
+  else statusErr(d.result?.error||'Slice failed');
+}
 async function uploadAndPrint() {
   if(!document.getElementById('print-confirm')?.checked){alert('Tick the confirm box in Final Review first.');return;}
   const key      = document.getElementById('print-printer-key').value;
