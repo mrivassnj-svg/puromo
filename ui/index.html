@@ -549,7 +549,7 @@ function buildShell3D(geom) {
     box(48,0.6,1.2,'#c8a820',OX+hp[0]+25.4,piY+BT+8.5,Z(OZ+hp[1]+3.8),1,GOLD);
   }
   // top board (HAT or chosen Pi)
-  box(BW,BT,BH,isHat?'#172554':'#1b4a1b',OX+BW/2,hatY+BT/2,Z(OZ+BH/2),1,FR4);
+  box(BW,BT,BH,isHat?(geom.pcb_color_hex||'#08448c'):'#1b4a1b',OX+BW/2,hatY+BT/2,Z(OZ+BH/2),1,FR4);   // HAT: real blue solder mask
   const topY=hatY+BT;
   if(isHat){
     const dc=geom.display_cutout;
@@ -558,15 +558,15 @@ function buildShell3D(geom) {
     box(geom.display_width_mm,0.8,geom.display_height_mm,'#04040a',cx,topY+1.9,Z(cy),1,{rough:0.05,emissive:'#1a4488',ei:0.8});  // display glass + IPS backlight (23.4 active area)
     const jc=geom.joystick_center_mm;
     if(jc&&jc.length>=2){
-      box(11,3,11,'#1e1e24',OX+jc[0],topY+1.5,Z(OZ+jc[1]));            // joystick base
-      const nub=new THREE.Mesh(new THREE.CylinderGeometry(2.2,2.2,4.5,20),mat('#3c3c46'));
+      box(11,3,11,'#b4b4ba',OX+jc[0],topY+1.5,Z(OZ+jc[1]),1,{metal:0.9,rough:0.3});   // silver metal 5-way switch
+      const nub=new THREE.Mesh(new THREE.CylinderGeometry(2.2,2.2,4.5,20),mat('#0d0d10'));
       nub.position.set(OX+jc[0],topY+3+2.25,Z(OZ+jc[1]));scene.add(nub);
-      const cap=new THREE.Mesh(new THREE.CylinderGeometry(3.4,2.6,1.2,20),mat('#4a4a56'));
+      const cap=new THREE.Mesh(new THREE.CylinderGeometry(3.4,2.6,1.2,20),mat('#0d0d10'));
       cap.position.set(OX+jc[0],topY+7.8,Z(OZ+jc[1]));scene.add(cap);
     }
     (geom.button_positions_mm||[]).forEach(b=>{
-      box(6,3,4.5,'#0e0e14',OX+b[0],topY+1.5,Z(OZ+b[1]));              // rectangular KEY
-      box(4.5,1,3,'#e8e8ea',OX+b[0],topY+3.5,Z(OZ+b[1]));
+      box(6,3,4.5,'#b4b4ba',OX+b[0],topY+1.5,Z(OZ+b[1]),1,{metal:0.9,rough:0.3});   // silver rectangular KEY housing
+      box(4.5,1,3,'#e8e8e8',OX+b[0],topY+3.5,Z(OZ+b[1]));
     });
   } else {
     box(18,2.2,18,'#1f2937',OX+BW/2,topY+1.1,Z(OZ+BH/2));
