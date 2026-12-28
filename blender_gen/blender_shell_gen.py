@@ -268,6 +268,25 @@ def join_objects(base_obj, *other_objs):
 # Shell Bottom
 # ---------------------------------------------------------------------------
 
+def lid_bottom_z(geom: dict) -> float:
+    """
+    Z (BU) of the lid's bottom face = the parting line. Single derivation from
+    DimensionMath's depth stack: shell_depth_mm - lid_thickness_mm.
+    """
+    return mm(geom["shell_depth_mm"] - geom.get("lid_thickness_mm", 1.8))
+
+
+def top_board_z(geom: dict) -> float:
+    """
+    Z (BU) of the bottom face of the top board (HAT or chosen Pi), from the same
+    DimensionMath stack: floor + standoff + host PCB + header mated gap.
+    """
+    return mm(geom.get("floor_thickness_mm", 2.5)
+              + geom.get("standoff_height_mm", 3.0)
+              + geom.get("board_thickness_mm", 1.6)
+              + geom.get("gpio_header_mated_gap_mm", 11.5))
+
+
 def build_shell_bottom(geom: dict, col) -> "bpy.types.Object":
     """
     Lower shell half with:
@@ -286,7 +305,7 @@ def build_shell_bottom(geom: dict, col) -> "bpy.types.Object":
     CR  = mm(geom.get("corner_radius_mm",   3.0))
     CR  = min(CR, SW / 4, SH / 4)             # clamp corner radius
 
-    split_z = FT + SOH + BT                    # Z of parting line
+    split_z = lid_bottom_z(geom)               # Z of parting line (walls run full height)
 
     # ── Outer shell ──
     obj = make_rounded_box("Shell_Bottom", SW, SH, split_z, CR, 4, col)
@@ -422,11 +441,9 @@ def build_shell_lid(geom: dict, col) -> "bpy.types.Object":
     FT  = mm(geom.get("floor_thickness_mm", 2.5))
     BT  = mm(geom.get("board_thickness_mm", 1.6))
     SOH = mm(geom.get("standoff_height_mm", 3.0))
-    HSH = mm(geom.get("hat_stack_height_mm", 11.5))
     CR  = min(mm(geom.get("corner_radius_mm", 3.0)), SW / 4, SH / 4)
 
-    split_z = FT + SOH + BT
-    lid_z   = split_z + HSH          # bottom face of lid
+    lid_z   = lid_bottom_z(geom)     # bottom face of lid
 
     # ── Lid plate ──
     obj = make_rounded_box("Shell_Lid", SW, SH, LT, CR, 4, col)
@@ -694,6 +711,70 @@ def _mat_col(name: str, r: float, g: float, b: float,
     return m
 
 
+def _srgb_to_linear(c: float) -> float:
+    """sRGB channel (0-1) -> linear. Blender Base Color inputs are linear."""
+    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+
+def _linear_to_srgb(c: float) -> float:
+    """Linear channel (0-1) -> sRGB."""
+    return c * 12.92 if c <= 0.0031308 else 1.055 * (c ** (1 / 2.4)) - 0.055
+
+
+def _hex_to_linear(hex_color: str):
+    h = hex_color.lstrip("#")
+    return tuple(_srgb_to_linear(int(h[i:i + 2], 16) / 255.0) for i in (0, 2, 4))
+
+
+def _mat_hex(name: str, hex_color: str, metallic: float = 0.0,
+             roughness: float = 0.6, emission_strength: float = 0.0):
+    """Principled BSDF from an sRGB hex value (converted to linear), reused by name."""
+    r, g, b = _hex_to_linear(hex_color)
+    return _mat_col(name, r, g, b, metallic=metallic, roughness=roughness,
+                    emission_strength=emission_strength)
+
+
+def _mat_srgb(name: str, r: float, g: float, b: float, **kw):
+    """Like _mat_col, but r/g/b are sRGB display values (converted to linear)."""
+    return _mat_col(name, _srgb_to_linear(r), _srgb_to_linear(g), _srgb_to_linear(b), **kw)
+
+
+def export_material_map(obj, filepath: str):
+    """
+    STL carries no colour. Write a sidecar JSON so the Three.js viewer can
+    apply the exact Blender materials: a material table plus runs of
+    consecutive triangles [start_tri, tri_count, material_index], in the same
+    triangle order the STL exporter writes (mesh loop triangles).
+    """
+    mesh = obj.data
+    mesh.calc_loop_triangles()
+    table = []
+    for mat in mesh.materials:
+        bsdf = mat.node_tree.nodes["Principled BSDF"]
+        r, g, b, _ = bsdf.inputs["Base Color"].default_value
+        hex_color = "#%02x%02x%02x" % tuple(
+            round(_linear_to_srgb(c) * 255) for c in (r, g, b))
+        table.append({
+            "name":              mat.name,
+            "color":             hex_color,
+            "metallic":          round(bsdf.inputs["Metallic"].default_value, 4),
+            "roughness":         round(bsdf.inputs["Roughness"].default_value, 4),
+            "emission_strength": round(bsdf.inputs["Emission Strength"].default_value, 4),
+        })
+    runs = []
+    for i, tri in enumerate(mesh.loop_triangles):
+        mi = mesh.polygons[tri.polygon_index].material_index
+        if runs and runs[-1][2] == mi:
+            runs[-1][1] += 1
+        else:
+            runs.append([i, 1, mi])
+    with open(filepath, "w") as f:
+        json.dump({"triangles": len(mesh.loop_triangles),
+                   "materials": table, "runs": runs}, f)
+    print(f"[Export] {filepath} ({len(runs)} material runs)")
+
+
+
 def _add_box(name: str, x: float, y: float, z: float,
              w: float, d: float, h: float,
              material, col) -> "bpy.types.Object":
@@ -785,25 +866,26 @@ def build_pcb_assembly(spec: dict, geom: dict, z_offset: float, col) -> list:
     BT = mm(spec.get("board_thickness_mm", 1.6))
 
     # ── Material palette ───────────────────────────────────────────────────────
-    m_pcb     = _mat_col("PCB_FR4",        0.03, 0.22, 0.06, roughness=0.65)   # dark green PCB
-    m_pcb_bot = _mat_col("PCB_FR4_Bot",    0.02, 0.18, 0.05, roughness=0.70)   # slightly darker bottom
-    m_copper  = _mat_col("PCB_Copper",     0.72, 0.45, 0.20, metallic=0.9, roughness=0.3)
-    m_silk    = _mat_col("PCB_Silk",       0.90, 0.90, 0.90, roughness=0.8)    # white silkscreen
-    m_disp_bezel = _mat_col("Disp_Bezel", 0.70, 0.70, 0.73, metallic=0.6, roughness=0.25)  # silver
-    m_disp_screen= _mat_col("Disp_Screen", 0.04, 0.04, 0.06, metallic=0.0, roughness=0.05) # black glass
-    m_disp_light = _mat_col("Disp_Glow",  0.12, 0.35, 0.65, roughness=0.0, emission_strength=0.8)  # blue-white IPS glow
-    m_ribbon  = _mat_col("Ribbon_FPC",    0.65, 0.60, 0.20, roughness=0.4)     # golden flex ribbon
-    m_joy_base= _mat_col("Joy_Base",      0.18, 0.18, 0.20, roughness=0.55)    # dark grey joystick base
-    m_joy_nub = _mat_col("Joy_Nub",       0.28, 0.28, 0.30, roughness=0.45)    # lighter grey nub
-    m_btn_cap = _mat_col("Btn_Cap",       0.90, 0.90, 0.90, roughness=0.5)     # white button cap
-    m_btn_body= _mat_col("Btn_Body",      0.08, 0.08, 0.10, roughness=0.6)     # black button housing
-    m_btn_stem= _mat_col("Btn_Stem",      0.55, 0.55, 0.57, metallic=0.7, roughness=0.3)  # steel stem
-    m_gpio_body= _mat_col("GPIO_Body",    0.05, 0.05, 0.08, roughness=0.7)     # black header plastic
-    m_gpio_pin = _mat_col("GPIO_Pin",     0.85, 0.75, 0.25, metallic=0.95, roughness=0.15) # gold pins
-    m_ic       = _mat_col("IC_Body",      0.06, 0.06, 0.08, roughness=0.6)     # black epoxy IC
-    m_ic_lead  = _mat_col("IC_Lead",      0.75, 0.75, 0.78, metallic=0.9, roughness=0.2)  # silver leads
-    m_cap_body = _mat_col("Cap_Body",     0.40, 0.25, 0.08, roughness=0.6)     # brown ceramic cap
-    m_hole_void= _mat_col("Hole_Void",    0.01, 0.01, 0.01, roughness=1.0)
+    # Spec materials are defined as sRGB hex and converted to linear for Blender.
+    m_pcb     = _mat_hex("PCB_FR4",        "#1b4a1b", metallic=0.0, roughness=0.65)   # FR4 substrate
+    m_pcb_bot = _mat_srgb("PCB_FR4_Bot",    0.02, 0.18, 0.05, roughness=0.70)   # slightly darker bottom
+    m_copper  = _mat_hex("PCB_Copper",     "#b87333", metallic=0.9, roughness=0.25)
+    m_silk    = _mat_hex("PCB_Silk",       "#e8e8e8", metallic=0.0, roughness=0.80)   # white silkscreen
+    m_disp_bezel = _mat_hex("Disp_Bezel",  "#9a9a9f", metallic=0.6, roughness=0.25)
+    m_disp_screen= _mat_hex("Disp_Screen", "#04040a", metallic=0.0, roughness=0.05)   # display glass
+    m_disp_light = _mat_hex("Disp_Glow",   "#1a4488", metallic=0.0, roughness=0.0, emission_strength=0.8)  # IPS backlight
+    m_ribbon  = _mat_srgb("Ribbon_FPC",    0.65, 0.60, 0.20, roughness=0.4)     # golden flex ribbon
+    m_joy_base= _mat_srgb("Joy_Base",      0.18, 0.18, 0.20, roughness=0.55)    # dark grey joystick base
+    m_joy_nub = _mat_srgb("Joy_Nub",       0.28, 0.28, 0.30, roughness=0.45)    # lighter grey nub
+    m_btn_cap = _mat_srgb("Btn_Cap",       0.90, 0.90, 0.90, roughness=0.5)     # white button cap
+    m_btn_body= _mat_srgb("Btn_Body",      0.08, 0.08, 0.10, roughness=0.6)     # black button housing
+    m_btn_stem= _mat_srgb("Btn_Stem",      0.55, 0.55, 0.57, metallic=0.7, roughness=0.3)  # steel stem
+    m_gpio_body= _mat_hex("GPIO_Body",    "#0d0d14", metallic=0.0, roughness=0.70)    # header plastic
+    m_gpio_pin = _mat_hex("GPIO_Pin",     "#c8a820", metallic=0.95, roughness=0.15)   # gold pins
+    m_ic       = _mat_srgb("IC_Body",      0.06, 0.06, 0.08, roughness=0.6)     # black epoxy IC
+    m_ic_lead  = _mat_srgb("IC_Lead",      0.75, 0.75, 0.78, metallic=0.9, roughness=0.2)  # silver leads
+    m_cap_body = _mat_srgb("Cap_Body",     0.40, 0.25, 0.08, roughness=0.6)     # brown ceramic cap
+    m_hole_void= _mat_srgb("Hole_Void",    0.01, 0.01, 0.01, roughness=1.0)
 
     # ── 1. PCB substrate ──────────────────────────────────────────────────────
     pcb = _add_box("PCB_Substrate", 0, 0, z_offset, BW, BH, BT, m_pcb, col)
@@ -811,53 +893,56 @@ def build_pcb_assembly(spec: dict, geom: dict, z_offset: float, col) -> list:
     # (approximated by slightly lighter top face; keep mesh clean — no extra geo)
     objs.append(pcb)
 
-    # ── 2. Display module ────────────────────────────────────────────────────
-    # Spec provides display_offset_x/y from board corner
-    dx_off = mm(spec.get("display_offset_x_mm", 2.0))
-    dy_off = mm(spec.get("display_offset_y_mm", 2.0))
-    DW     = mm(spec.get("display_width_mm",  23.4))
-    DH     = mm(spec.get("display_height_mm", 23.4))
-    # For portrait displays (height > width), dimensions stay as declared.
-    BEZEL  = mm(1.2)   # bezel frame width around active area
-    MOD_H  = mm(1.6)   # display module thickness (metal shield + glass)
-    SCR_H  = mm(0.8)   # screen glass thickness (sits on top of module body)
+    # Boards without a display (plain Pi) get no display module, ribbon, IC or caps
+    if spec.get("display_width_mm", 0) > 0:
+        # ── 2. Display module ────────────────────────────────────────────────────
+        # Spec provides display_offset_x/y from board corner
+        dx_off = mm(spec.get("display_offset_x_mm", 2.0))
+        dy_off = mm(spec.get("display_offset_y_mm", 2.0))
+        DW     = mm(spec.get("display_width_mm",  23.4))
+        DH     = mm(spec.get("display_height_mm", 23.4))
+        # For portrait displays (height > width), dimensions stay as declared.
+        BEZEL  = mm(1.2)   # bezel frame width around active area
+        MOD_H  = mm(1.6)   # display module thickness (metal shield + glass)
+        SCR_H  = mm(0.8)   # screen glass thickness (sits on top of module body)
 
-    disp_x = dx_off
-    disp_y = dy_off
-    # Module body (silver bezel + PCB flex)
-    mod = _add_box("Disp_Module",
-                   disp_x - BEZEL, disp_y - BEZEL, z_offset + BT,
-                   DW + 2*BEZEL, DH + 2*BEZEL, MOD_H,
-                   m_disp_bezel, col)
-    objs.append(mod)
+        disp_x = dx_off
+        disp_y = dy_off
+        # Module body (silver bezel + PCB flex)
+        mod = _add_box("Disp_Module",
+                       disp_x - BEZEL, disp_y - BEZEL, z_offset + BT,
+                       DW + 2*BEZEL, DH + 2*BEZEL, MOD_H,
+                       m_disp_bezel, col)
+        objs.append(mod)
 
-    # Screen surface (black glass over active area)
-    screen = _add_box("Disp_Screen",
-                      disp_x, disp_y, z_offset + BT + MOD_H - mm(0.1),
-                      DW, DH, SCR_H + mm(0.1),
-                      m_disp_screen, col)
-    objs.append(screen)
+        # Screen surface (black glass over active area)
+        screen = _add_box("Disp_Screen",
+                          disp_x, disp_y, z_offset + BT + MOD_H - mm(0.1),
+                          DW, DH, SCR_H + mm(0.1),
+                          m_disp_screen, col)
+        objs.append(screen)
 
-    # IPS backlight glow layer (very thin, just inside screen)
-    glow = _add_box("Disp_Glow",
-                    disp_x + mm(0.5), disp_y + mm(0.5),
-                    z_offset + BT + MOD_H - mm(0.05),
-                    DW - mm(1.0), DH - mm(1.0), mm(0.15),
-                    m_disp_light, col)
-    objs.append(glow)
+        # IPS backlight glow layer (very thin, just inside screen)
+        glow = _add_box("Disp_Glow",
+                        disp_x + mm(0.5), disp_y + mm(0.5),
+                        z_offset + BT + MOD_H - mm(0.05),
+                        DW - mm(1.0), DH - mm(1.0), mm(0.15),
+                        m_disp_light, col)
+        objs.append(glow)
 
-    # ── 3. Display FPC ribbon cable ──────────────────────────────────────────
-    # Thin flex ribbon exits bottom of display module toward the IC
-    rw  = mm(12.0)   # ribbon width
-    rl  = mm(8.0)    # ribbon length (goes toward board centre)
-    rth = mm(0.3)    # ribbon thickness
-    r_x = disp_x + (DW - rw) / 2
-    r_y = disp_y - rl            # ribbon exits toward board bottom
-    ribbon = _add_box("Disp_Ribbon",
-                      r_x, r_y, z_offset + BT,
-                      rw, rl, rth,
-                      m_ribbon, col)
-    objs.append(ribbon)
+        # ── 3. Display FPC ribbon cable ──────────────────────────────────────────
+        # Thin flex ribbon exits bottom of display module toward the IC
+        rw  = mm(12.0)   # ribbon width
+        rl  = min(mm(8.0), max(disp_y - BEZEL, 0.0))   # stays on the board (never hangs past the edge)
+        rth = mm(0.3)    # ribbon thickness
+        r_x = disp_x + (DW - rw) / 2
+        r_y = disp_y - BEZEL - rl    # ribbon exits toward board bottom
+        if rl > mm(0.5):
+            ribbon = _add_box("Disp_Ribbon",
+                              r_x, r_y, z_offset + BT,
+                              rw, rl, rth,
+                              m_ribbon, col)
+            objs.append(ribbon)
 
     # ── 4. 5-way joystick ───────────────────────────────────────────────────
     joy_pos   = spec.get("joystick_center_mm")
@@ -969,72 +1054,81 @@ def build_pcb_assembly(spec: dict, geom: dict, z_offset: float, col) -> list:
                                   m_gpio_pin, col)
             objs.append(pin)
 
-    # ── 7. Controller IC (ST7789 or equiv) ───────────────────────────────────
-    # Small QFP chip near the display, slightly right of centre-bottom
-    ic_x = mm(spec.get("display_offset_x_mm", 2.0)) + DW + mm(2.0)
-    ic_y = dy_off + mm(2.0)
-    IC_W = mm(5.5)   # QFP body
-    IC_D = mm(5.5)
-    IC_H = mm(1.0)
-    ic_body = _add_box("IC_Body",
-                       ic_x, ic_y, z_offset + BT,
-                       IC_W, IC_D, IC_H,
-                       m_ic, col)
-    objs.append(ic_body)
+    if spec.get("display_width_mm", 0) > 0:
+        # ── 7. Controller IC (ST7789 or equiv) ───────────────────────────────────
+        # Small QFP chip in the free band between the joystick and the display
+        # module (the key cluster sits right of the display, so never place it there).
+        IC_W = mm(5.5)   # QFP body
+        IC_D = mm(5.5)
+        IC_H = mm(1.0)
+        ic_x = disp_x - BEZEL - mm(1.2) - IC_W
+        ic_y = disp_y + DH / 2 - IC_D / 2
+        ic_body = _add_box("IC_Body",
+                           ic_x, ic_y, z_offset + BT,
+                           IC_W, IC_D, IC_H,
+                           m_ic, col)
+        objs.append(ic_body)
 
-    # IC lead frame (thin silver rectangle around 3 exposed sides)
-    for side_i, (lx, ly, lw, ld) in enumerate([
-        (ic_x - mm(0.6), ic_y, mm(0.6), IC_D),                 # left leads
-        (ic_x + IC_W,    ic_y, mm(0.6), IC_D),                 # right leads
-        (ic_x, ic_y - mm(0.6), IC_W, mm(0.6)),                 # front leads
-        (ic_x, ic_y + IC_D,    IC_W, mm(0.6)),                 # back leads
-    ]):
-        lead = _add_box(f"IC_Lead_{side_i}",
-                        lx, ly, z_offset + BT + mm(0.1),
-                        lw, ld, mm(0.4),
-                        m_ic_lead, col)
-        objs.append(lead)
+        # IC lead frame (thin silver rectangle around 3 exposed sides)
+        for side_i, (lx, ly, lw, ld) in enumerate([
+            (ic_x - mm(0.6), ic_y, mm(0.6), IC_D),                 # left leads
+            (ic_x + IC_W,    ic_y, mm(0.6), IC_D),                 # right leads
+            (ic_x, ic_y - mm(0.6), IC_W, mm(0.6)),                 # front leads
+            (ic_x, ic_y + IC_D,    IC_W, mm(0.6)),                 # back leads
+        ]):
+            lead = _add_box(f"IC_Lead_{side_i}",
+                            lx, ly, z_offset + BT + mm(0.1),
+                            lw, ld, mm(0.4),
+                            m_ic_lead, col)
+            objs.append(lead)
 
-    # Dot marker on pin-1 corner
-    dot = _add_cylinder("IC_Pin1_Dot",
-                         ic_x + mm(0.6), ic_y + mm(0.6),
-                         z_offset + BT + IC_H,
-                         mm(0.4), mm(0.1),
-                         m_silk, col)
-    objs.append(dot)
+        # Dot marker on pin-1 corner
+        dot = _add_cylinder("IC_Pin1_Dot",
+                             ic_x + mm(0.6), ic_y + mm(0.6),
+                             z_offset + BT + IC_H,
+                             mm(0.4), mm(0.1),
+                             m_silk, col)
+        objs.append(dot)
 
-    # ── 8. Decoupling capacitors (4 × 0402 near display) ────────────────────
-    cap_positions = [
-        (ic_x + IC_W + mm(1.0),  ic_y),
-        (ic_x + IC_W + mm(1.0),  ic_y + mm(1.5)),
-        (ic_x + IC_W + mm(2.5),  ic_y),
-        (ic_x + IC_W + mm(2.5),  ic_y + mm(1.5)),
-    ]
-    for ci, (cx, cy) in enumerate(cap_positions):
-        cap_obj = _add_box(f"Cap_{ci}",
-                           cx, cy, z_offset + BT,
-                           mm(1.0), mm(0.5), mm(0.5),
-                           m_cap_body, col)
-        objs.append(cap_obj)
-        # End terminations (copper pads)
-        for end_x in [cx - mm(0.1), cx + mm(1.0)]:
-            term = _add_box(f"Cap_{ci}_Term_{end_x:.3f}",
-                            end_x, cy, z_offset + BT,
-                            mm(0.15), mm(0.5), mm(0.5),
-                            m_copper, col)
-            objs.append(term)
+        # ── 8. Decoupling capacitors (4 × 0402 near display) ────────────────────
+        cap_positions = [
+            (ic_x + mm(0.5),  ic_y + IC_D + mm(1.5)),
+            (ic_x + mm(2.5),  ic_y + IC_D + mm(1.5)),
+            (ic_x + mm(0.5),  ic_y - mm(2.0)),
+            (ic_x + mm(2.5),  ic_y - mm(2.0)),
+        ]
+        for ci, (cx, cy) in enumerate(cap_positions):
+            cap_obj = _add_box(f"Cap_{ci}",
+                               cx, cy, z_offset + BT,
+                               mm(1.0), mm(0.5), mm(0.5),
+                               m_cap_body, col)
+            objs.append(cap_obj)
+            # End terminations (copper pads)
+            for end_x in [cx - mm(0.1), cx + mm(1.0)]:
+                term = _add_box(f"Cap_{ci}_Term_{end_x:.3f}",
+                                end_x, cy, z_offset + BT,
+                                mm(0.15), mm(0.5), mm(0.5),
+                                m_copper, col)
+                objs.append(term)
 
     # ── 9. Mounting holes ────────────────────────────────────────────────────
     hole_r = mm(spec.get("mounting_hole_diameter_mm", 2.9) / 2)
     for mh_pos in spec.get("mounting_hole_positions_mm", []):
         mhx = mm(mh_pos[0])
         mhy = mm(mh_pos[1])
-        # Visible annular copper ring
+        # Visible annular copper ring (a ring, not a disc that hides the hole)
         ann = _add_cylinder(f"MH_Ring_{mh_pos[0]}_{mh_pos[1]}",
                              mhx, mhy, z_offset + BT - mm(0.05),
                              hole_r + mm(1.0), mm(0.1),
                              m_copper, col)
+        bool_cut(ann, make_cylinder_cutter("MH_Ring_Cut", mhx, mhy,
+                                           z_offset + BT - mm(0.2),
+                                           hole_r, mm(0.4), col))
         objs.append(ann)
+        # Drill the hole through the substrate
+        bool_cut(pcb, make_cylinder_cutter("MH_Drill", mhx, mhy,
+                                           z_offset - mm(0.1),
+                                           hole_r, BT + mm(0.2), col))
 
     # ── 10. PCB outline silkscreen ───────────────────────────────────────────
     # Thin white edge-stripe on top face (1mm wide around perimeter)
@@ -1118,19 +1212,23 @@ def generate_shell(spec_path: str, output_dir: str = "output", geometry_path: st
     lid_obj = build_shell_lid(geom, col_lid)
 
     # ── PCB assembly — placed at exact Z position inside the shell ───────────
-    FT  = geom.get("floor_thickness_mm",  2.5)
-    SOH = geom.get("standoff_height_mm",  3.0)
-    # PCB sits on top of standoffs: z = floor + standoff_height (in BU)
-    pcb_z = mm(FT + SOH)
+    # Top board (HAT / chosen Pi) sits at floor + standoff + host PCB + header mated gap
+    pcb_z = top_board_z(geom)
 
     print(f"[Gen] Building PCB assembly (model-accurate replica of {raw_spec.get('model','PCB')})...")
 
-    # Inject display offset if not already in spec
+    # Inject display offset (BOARD coordinates, same frame as joystick/keys/holes)
     spec_for_pcb = dict(raw_spec)
     if "display_offset_x_mm" not in spec_for_pcb:
-        dc = geom.get("display_cutout", {})
-        spec_for_pcb["display_offset_x_mm"] = dc.get("x", 2.0)
-        spec_for_pcb["display_offset_y_mm"] = dc.get("y", 2.0)
+        dcen = raw_spec.get("display_center_mm")
+        if dcen:
+            spec_for_pcb["display_offset_x_mm"] = dcen[0] - raw_spec.get("display_width_mm", 23.4) / 2
+            spec_for_pcb["display_offset_y_mm"] = dcen[1] - raw_spec.get("display_height_mm", 23.4) / 2
+        else:
+            # display_cutout is in SHELL coordinates — remove the PCB offset
+            dc = geom.get("display_cutout", {})
+            spec_for_pcb["display_offset_x_mm"] = dc.get("x", 2.0) - geom.get("pcb_offset_x", 0.0)
+            spec_for_pcb["display_offset_y_mm"] = dc.get("y", 2.0) - geom.get("pcb_offset_y", 0.0)
 
     pcb_objs = build_pcb_assembly(spec_for_pcb, geom, pcb_z, col_pcb)
 
@@ -1170,6 +1268,7 @@ def generate_shell(spec_path: str, output_dir: str = "output", geometry_path: st
     export_stl(lid_obj,    lid_path)
     if pcb_obj:
         export_stl(pcb_obj, pcb_path)
+        export_material_map(pcb_obj, os.path.join(output_dir, f"{model_name}_pcb_materials.json"))
         print(f"[PCB]  Exported: {pcb_path}")
 
     bpy.ops.wm.save_as_mainfile(filepath=blend_path)
