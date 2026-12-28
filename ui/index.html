@@ -614,9 +614,8 @@ function buildShell3D(geom) {
   [[0,0],[W,0],[W,H],[0,H]].forEach(([ex,ez])=>{
     grp.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(
       [new THREE.Vector3(ex,splitY,ez),new THREE.Vector3(ex,lidY,ez)]),edgeMat));});
-  controls.target.set(W/2,(lidY+piY)/2,H/2);
   camera.position.set(W/2,lidY+D*3.2,H/2+H*0.9);
-  controls.update();
+  if (controls) { controls.target.set(W/2,(lidY+piY)/2,H/2); controls.update(); }  // renderer is deferred until the canvas is visible
   draw2D(geom);
   updateDimKV(geom);
   puromoPrintNote(geom);
@@ -766,7 +765,7 @@ function buildWiringDiagram(pinout) {
   svg.innerHTML = svgContent;
 
   // Legend
-  const legendEl = document.getElementById('wire-legend');
+  const legendEl = document.getElementById('wire-legend') || document.createElement('div');
   legendEl.innerHTML = '';
   const wc = pinout.wire_colours || {};
   Object.entries(wc).forEach(([role,data])=>{
@@ -851,7 +850,7 @@ let WIRE_COLOURS_JS = {};
 function renderPowerBudget(pb) {
   const pct = Math.min(100, Math.round(pb.grand_total_ma / 4500 * 100));
   const colour = pct > 80 ? '#ef4444' : pct > 60 ? '#f59e0b' : '#22c55e';
-  document.getElementById('power-budget').innerHTML = `
+  (document.getElementById('power-budget')||{}).innerHTML = `
     <div class="kv" style="margin-bottom:8px">
       <div class="kv-k">Host board</div><div class="kv-v">${pb.host_board}</div>
       <div class="kv-k">Host TDP</div><div class="kv-v">${pb.host_tdp_ma} mA</div>
@@ -1154,7 +1153,7 @@ async function runStage3() {
     renderPowerBudget(currentPinout.power_budget);
     renderSafety(currentPinout.safety_checklist||[]);
     const _pb=currentPinout.power_budget||{},_cf=currentPinout.conflicts||[];
-    document.getElementById('buildplan-short').innerHTML=
+    (document.getElementById('buildplan-short')||{}).innerHTML=
       (_cf.length?'⚠ '+_cf.length+' pin conflict(s) — open detail.':'✓ No pin conflicts.')+
       '<br>Power: '+(_pb.grand_total_ma||'?')+' mA total · PSU '+(_pb.recommended_psu_a||'?')+'A @ 5V'+
       '<br>Keys: KEY1 BCM21 · KEY2 BCM20 · KEY3 BCM16 · Joystick BCM6/19/5/26/13'+
@@ -1267,7 +1266,7 @@ function renderSpecs(specs) {
     `<b style="color:var(--text)">${k.replace(/_/g,' ')}</b>: `+
     Object.entries(v).map(([kk,vv])=>`${kk}: ${vv}`).join(' · ')+'<br/>').join('');
   const tol=specs.tolerances||{};
-  document.getElementById('tol-table').innerHTML=`<thead><tr><th>Param</th><th>Value</th></tr></thead><tbody>`+
+  (document.getElementById('tol-table')||{}).innerHTML=`<thead><tr><th>Param</th><th>Value</th></tr></thead><tbody>`+
     Object.entries(tol).filter(([k])=>k!=='notes').map(([k,v])=>`<tr><td>${k.replace(/_/g,' ')}</td><td style="font-family:monospace">${v}</td></tr>`).join('')+'</tbody>';
 }
 
@@ -1962,7 +1961,7 @@ async function loadSave(name) {
       renderPowerBudget(currentPinout.power_budget);
       renderSafety(currentPinout.safety_checklist||[]);
     const _pb=currentPinout.power_budget||{},_cf=currentPinout.conflicts||[];
-    document.getElementById('buildplan-short').innerHTML=
+    (document.getElementById('buildplan-short')||{}).innerHTML=
       (_cf.length?'⚠ '+_cf.length+' pin conflict(s) — open detail.':'✓ No pin conflicts.')+
       '<br>Power: '+(_pb.grand_total_ma||'?')+' mA total · PSU '+(_pb.recommended_psu_a||'?')+'A @ 5V'+
       '<br>Keys: KEY1 BCM21 · KEY2 BCM20 · KEY3 BCM16 · Joystick BCM6/19/5/26/13'+
