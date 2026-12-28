@@ -76,6 +76,18 @@ def safe_output_path(raw: str) -> Path:
         raise HTTPException(status_code=400, detail="Path outside output directory refused")
     return cand
 
+def safe_printer_host(host: str) -> str:
+    import ipaddress
+    h=str(host).strip()
+    try:
+        ip=ipaddress.ip_address(h)
+        if not (ip.is_private or ip.is_loopback):
+            raise HTTPException(status_code=400,detail="Printer host must be on your local network")
+    except ValueError:
+        if not (h.endswith(".local") or "." not in h):
+            raise HTTPException(status_code=400,detail="Printer host must be a LAN IP or .local name")
+    return h
+
 def safe_slug(name: str) -> str:
     slug = re.sub(r"[^a-z0-9_]+","_",str(name).lower()).strip("_")
     return slug or "handheld"
@@ -722,7 +734,7 @@ def slicer_profile(printer_key: str):
 def ping_printer(req: PrinterConnectRequest):
     """Test connectivity to a local/remote printer."""
     try:
-        client = PrinterClient(req.printer_key, req.host,
+        client = PrinterClient(req.printer_key, safe_printer_host(req.host),
                                api_key=req.api_key, port=req.port)
         return {"status": "ok", "result": client.ping()}
     except Exception as e:
@@ -733,7 +745,7 @@ def ping_printer(req: PrinterConnectRequest):
 def upload_to_printer(req: PrintStartRequest):
     """Upload a GCODE/STL file directly to a printer."""
     try:
-        client = PrinterClient(req.printer_key, req.host,
+        client = PrinterClient(req.printer_key, safe_printer_host(req.host),
                                api_key=req.api_key, port=req.port)
         result = client.upload_file(str(safe_output_path(req.file_path)))
         return {"status": "ok", "result": result}
@@ -745,7 +757,7 @@ def upload_to_printer(req: PrintStartRequest):
 def start_printer_job(req: PrintStartRequest):
     """Start a print job on the connected printer."""
     try:
-        client = PrinterClient(req.printer_key, req.host,
+        client = PrinterClient(req.printer_key, safe_printer_host(req.host),
                                api_key=req.api_key, port=req.port)
         fname = req.filename or Path(req.file_path).name
         result = client.start_print(fname)
@@ -758,7 +770,7 @@ def start_printer_job(req: PrintStartRequest):
 def printer_status(req: PrinterConnectRequest):
     """Get current printer status."""
     try:
-        client = PrinterClient(req.printer_key, req.host,
+        client = PrinterClient(req.printer_key, safe_printer_host(req.host),
                                api_key=req.api_key, port=req.port)
         return {"status": "ok", "result": client.get_status()}
     except Exception as e:
