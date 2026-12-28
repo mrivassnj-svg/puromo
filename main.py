@@ -684,14 +684,17 @@ def auto_slice():
     if not slicer:
         return {"status":"ok","result":{"success":False,
           "error":"No slicer CLI found on this machine. Install Orca-Flashforge, then retry — or slice manually once."}}
-    stls = sorted(OUTPUT_DIR.glob("*_bottom.stl")) + sorted(OUTPUT_DIR.glob("*_lid.stl"))
+    stls = sorted(OUTPUT_DIR.glob("*_bottom.stl"),key=lambda x:x.stat().st_mtime,reverse=True)[:1] + sorted(OUTPUT_DIR.glob("*_lid.stl"),key=lambda x:x.stat().st_mtime,reverse=True)[:1]
     if not stls:
         return {"status":"ok","result":{"success":False,"error":"No shell STLs in output/ yet. Run Pipeline first."}}
     made=[]
     for stl in stls:
         out = OUTPUT_DIR / (stl.stem + ".gcode")
-        r = subprocess.run([slicer,"--slice","0","--export-gcode",str(out),str(stl)],
-                           capture_output=True,text=True,timeout=600)
+        if "prusa" in slicer.lower():
+            cmd=[slicer,"--export-gcode","-o",str(out),str(stl)]
+        else:
+            cmd=[slicer,"--slice","0","--export-gcode",str(out),str(stl)]
+        r = subprocess.run(cmd,capture_output=True,text=True,timeout=600)
         if out.exists() and out.stat().st_size>0: made.append(out.name)
         else:
             return {"status":"ok","result":{"success":False,
