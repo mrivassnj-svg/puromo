@@ -539,6 +539,59 @@ def firmware_zip(model_name: str = "handheld"):
 
 # ---------------------------------------------------------------------------
 # ── PDF Report ─────────────────────────────────────────────────────────────
+REPORT_IMAGE_NAMES = ("hero", "closed", "exploded")
+
+
+def _report_images(spec: dict, geom: dict) -> dict:
+    """Render the build-guide pictures (hero / closed / exploded) for this exact spec + geometry.
+
+    Builds a throw-away .blend from the spec and geometry that were sent, so the pictures can
+    never disagree with the report. Cached by content hash. Returns {} when Blender is missing
+    or fails, and the PDF then falls back to its vector diagrams.
+    """
+    if not shutil.which(BLENDER_CMD):
+        return {}
+    import hashlib
+    gen_dir = Path(__file__).parent / "blender_gen"
+    shell_script = gen_dir / "blender_shell_gen.py"
+    image_script = gen_dir / "blender_report_images.py"
+    digest = hashlib.sha1(json.dumps([spec, geom], sort_keys=True, default=str).encode())
+    digest.update(shell_script.read_bytes())
+    digest.update(image_script.read_bytes())
+    key = digest.hexdigest()[:12]
+    img_dir = OUTPUT_DIR / "report_images"
+    paths = {n: img_dir / f"{key}_{n}.png" for n in REPORT_IMAGE_NAMES}
+    if all(p.exists() for p in paths.values()):
+        return {n: str(p) for n, p in paths.items()}
+
+    work = Path(tempfile.mkdtemp(prefix="puromo_report_"))
+    try:
+        spec_path, geom_path = work / "spec.json", work / "geom.json"
+        spec_path.write_text(json.dumps(spec))
+        geom_path.write_text(json.dumps(geom))
+        r = subprocess.run([BLENDER_CMD, "--background", "--python", str(shell_script), "--",
+                            "--spec", str(spec_path), "--geometry", str(geom_path),
+                            "--output", str(work)],
+                           capture_output=True, text=True, timeout=120)
+        blends = list(work.glob("*_shell.blend"))
+        if r.returncode != 0 or not blends:
+            logger.warning("Report images: shell build failed\n%s", r.stdout[-800:] + r.stderr[-800:])
+            return {}
+        img_dir.mkdir(exist_ok=True)
+        r = subprocess.run([BLENDER_CMD, str(blends[0]), "--background", "--python", str(image_script),
+                            "--", "--out", str(img_dir), "--prefix", key],
+                           capture_output=True, text=True, timeout=270)
+        if r.returncode != 0 or not all(p.exists() for p in paths.values()):
+            logger.warning("Report images: render failed\n%s", r.stdout[-800:] + r.stderr[-800:])
+            return {}
+        return {n: str(p) for n, p in paths.items()}
+    except Exception:
+        logger.exception("Report images failed - using vector diagrams")
+        return {}
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
 @app.post("/api/report/generate")
 def generate_report(req: ReportRequest):
     """Generate the full PDF design report."""
@@ -553,6 +606,7 @@ def generate_report(req: ReportRequest):
             firmware_arch  = req.firmware_arch,
             assembly_specs = req.assembly_specs,
             output_path    = pdf_path,
+            images         = _report_images(req.spec, req.geom),
         )
         gen.generate()
         return {

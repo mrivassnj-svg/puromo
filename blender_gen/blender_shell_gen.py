@@ -147,14 +147,14 @@ def apply_modifiers(obj):
 # Boolean helpers
 # ---------------------------------------------------------------------------
 
-def bool_cut(base_obj, cutter_obj, solver="EXACT"):
-    """Subtract cutter from base. Removes cutter after apply. Cleans mesh."""
+def bool_cut(base_obj, cutter_obj, solver="EXACT", operation="DIFFERENCE"):
+    """Subtract (or union) cutter from base. Removes cutter after apply. Cleans mesh."""
     # Both must be in scene collection for boolean to work
     if cutter_obj.name not in bpy.context.scene.collection.objects:
         bpy.context.scene.collection.objects.link(cutter_obj)
 
     mod = base_obj.modifiers.new("Bool_Cut", "BOOLEAN")
-    mod.operation = "DIFFERENCE"
+    mod.operation = operation
     mod.object    = cutter_obj
     mod.solver    = solver
     set_active(base_obj)
@@ -200,6 +200,9 @@ def make_box_cutter(name: str, x: float, y: float, z: float,
     ]
     for f in faces:
         bm.faces.new(f)
+    # The windings above point inward; an inside-out cutter makes the EXACT boolean
+    # subtract nothing (display window, key apertures were never cut).
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     mesh = bpy.data.meshes.new(name + "_mesh")
     obj  = bpy.data.objects.new(name, mesh)
     link_to_col(obj, col)
@@ -364,14 +367,15 @@ def build_shell_bottom(geom: dict, col) -> "bpy.types.Object":
             j = (i + 1) % segs
             bm2.faces.new([bc, bot_v[j], bot_v[i]])
             bm2.faces.new([tc, top_v[i], top_v[j]])
+        for v in bot_v + [bc]:
+            v.co.z -= mm(0.3)          # sink into the floor so the union fuses
         boss_mesh = bpy.data.meshes.new("boss_mesh")
         boss_obj  = bpy.data.objects.new("Boss_Temp", boss_mesh)
         link_to_col(boss_obj, col)
         bm2.to_mesh(boss_mesh)
         bm2.free()
 
-        join_objects(obj, boss_obj)
-        _cleanup_mesh(obj)
+        bool_cut(obj, boss_obj, operation="UNION")
 
         # Screw hole through boss + floor
         hole_cut = make_cylinder_cutter("BossHole_Cut", bx, by, -mm(0.1),
@@ -385,35 +389,10 @@ def build_shell_bottom(geom: dict, col) -> "bpy.types.Object":
 
     # ── Structural ribs ──
     for rib in geom.get("ribs", []):
-        rw = mm(rib["w"])
-        rh = mm(rib["h"])
         rd = mm(rib["depth"]) * 0.45  # bottom half only
-        bm3 = bmesh.new()
-        rx, ry = mm(rib["x"]), mm(rib["y"])
-        verts = [
-            bm3.verts.new((rx,      ry,      FT)),
-            bm3.verts.new((rx + rw, ry,      FT)),
-            bm3.verts.new((rx + rw, ry + rh, FT)),
-            bm3.verts.new((rx,      ry + rh, FT)),
-            bm3.verts.new((rx,      ry,      FT + rd)),
-            bm3.verts.new((rx + rw, ry,      FT + rd)),
-            bm3.verts.new((rx + rw, ry + rh, FT + rd)),
-            bm3.verts.new((rx,      ry + rh, FT + rd)),
-        ]
-        for f in [[verts[0],verts[1],verts[2],verts[3]],
-                  [verts[4],verts[7],verts[6],verts[5]],
-                  [verts[0],verts[4],verts[5],verts[1]],
-                  [verts[1],verts[5],verts[6],verts[2]],
-                  [verts[2],verts[6],verts[7],verts[3]],
-                  [verts[3],verts[7],verts[4],verts[0]]]:
-            bm3.faces.new(f)
-        rib_mesh = bpy.data.meshes.new("rib_mesh")
-        rib_obj  = bpy.data.objects.new("Rib_Temp", rib_mesh)
-        link_to_col(rib_obj, col)
-        bm3.to_mesh(rib_mesh)
-        bm3.free()
-        join_objects(obj, rib_obj)
-        _cleanup_mesh(obj)
+        rib_obj = make_box_cutter("Rib_Temp", mm(rib["x"]), mm(rib["y"]), FT - mm(0.3),
+                                  mm(rib["w"]), mm(rib["h"]), rd + mm(0.3), col)
+        bool_cut(obj, rib_obj, operation="UNION")
 
     # ── Smooth shading ──
     apply_smooth_and_edge_split(obj, angle_deg=35.0)

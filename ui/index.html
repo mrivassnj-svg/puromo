@@ -1575,7 +1575,7 @@ async function generateReport() {
     return false;
   }
   const btn = document.getElementById('btn-report');
-  btn.disabled=true; btn.innerHTML='<span class="spinner"></span> Generating PDF…';
+  btn.disabled=true; btn.innerHTML='<span class="spinner"></span> Generating PDF (3D renders take about a minute)…';
   const deviceName = document.getElementById('report-device-name').value||'My Handheld Device';
   statusBusy('Generating PDF report…');
   try {
