@@ -1755,8 +1755,9 @@ async function discoverPrinters() {
   }
 }
 
-async function createPrintPackage() { pfStep('zip','run','Compiling ZIP…');
-  if(!document.getElementById('print-confirm')?.checked){alert('Review the exploded product, choose your printer, then tick the confirm box first.');return;}
+async function createPrintPackage() {
+  if(!document.getElementById('print-confirm')?.checked){pfStep('zip','wait','Not started: tick the confirm box in Final Review above, then press Package.');alert('First tick the confirm box in Final Review, then press Package.');return;}
+  pfStep('zip','run','Compiling ZIP…');
   const key = document.getElementById('pkg-printer-key').value;
   statusBusy('Creating print package…');
   // Gather STL files from output listing
@@ -1821,8 +1822,9 @@ async function autoSlice(){ pfStep('slice','run','Slicing STL to .gcode automati
   if(d.result?.success){statusOk('Sliced: '+d.result.gcode.join(', '));pfStep('slice','ok','Sliced ✓ .gcode ready — select it below and Upload & Print.');await refreshPrintFileList();}
   else {statusErr(d.result?.error||'Slice failed');pfStep('slice','fail',d.result?.error||'Slice failed');}
 }
-async function uploadAndPrint() { pfStep('send','run','Sending .gcode to printer…');
-  if(!document.getElementById('print-confirm')?.checked){alert('Tick the confirm box in Final Review first.');return;}
+async function uploadAndPrint() {
+  if(!document.getElementById('print-confirm')?.checked){pfStep('send','wait','Not started: tick the confirm box in Final Review above.');alert('First tick the confirm box in Final Review.');return;}
+  pfStep('send','run','Sending .gcode to printer…');
   const key      = document.getElementById('print-printer-key').value;
   const host     = document.getElementById('print-host').value;
   const filename = document.getElementById('print-file-select').value;
