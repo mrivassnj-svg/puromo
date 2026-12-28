@@ -194,8 +194,9 @@ WAVESHARE_LCD_HATS = {
     "1.3inch_lcd_hat": {
         "model": "Waveshare 1.3inch LCD HAT",
         "board_width_mm": 65.0,
-        "board_height_mm": 30.1,
+        "board_height_mm": 30.2,  # Waveshare wiki: 65 x 30.2 mm
         "board_thickness_mm": 1.6,
+        "pcb_color_hex": "#08448c",  # blue solder mask, sampled from the Waveshare product photo
         "display_diagonal_inch": 1.3,
         "display_width_mm": 23.4,
         "display_height_mm": 23.4,
@@ -266,6 +267,7 @@ WAVESHARE_LCD_HATS = {
         "board_width_mm": 65.0,
         "board_height_mm": 30.2,
         "board_thickness_mm": 1.6,
+        "pcb_color_hex": "#08448c",  # blue solder mask, sampled from the Waveshare product photo
         "display_diagonal_inch": 1.3,
         "display_width_mm": 23.4,
         "display_height_mm": 23.4,
@@ -445,6 +447,7 @@ class DeviceSpec:
     board_height_mm: float = 0.0
     board_thickness_mm: float = 1.6
 
+    pcb_color_hex: str = ""   # real solder-mask colour when known (e.g. blue Waveshare HAT)
     display_diagonal_inch: float = 0.0
     display_width_mm: float = 0.0
     display_height_mm: float = 0.0
